@@ -10,6 +10,12 @@
 
 > **Project Status:** Architecture & UI/UX blueprint finalized. Active implementation will begin right after **`CarlNX v0.8.1`** and **`v0.8.2` (PS2-style menus)** are completed on the main Switch repository so the PC engine stays 100% in sync.
 
+<p align="center">
+  <img src="docs/concept-ui.png" alt="CarlNX PC Developer UI Concept" width="850" />
+  <br />
+  <em>Early UI/UX Workbench Concept — see <a href="docs/CONCEPT.md">docs/CONCEPT.md</a> for the full technical blueprint and MVP refinements.</em>
+</p>
+
 ---
 
 ## Overview
@@ -59,6 +65,8 @@ CarlNX PC Developer uses a **two-process wrapper model** to keep the core engine
 2. **Workbench Launcher UI (this repository):**
    * Manages BYOA validation, Virtual SD paths, Switch profile toggles, and mod scanning.
    * Launches `carlnx_dev.exe` as a child process and streams `stdout` / `carlnx.log` live into the dashboard console.
+
+See [`docs/CONCEPT.md`](docs/CONCEPT.md) for the full technical blueprint, UI/UX refinements, and CLI contract.
 
 ---
 
