@@ -25,7 +25,7 @@ CarlNX PC Developer runs the game engine (`carlnx_dev.exe`) and the Workbench La
 ### 1. Native PC Gameplay (Clean Viewport + Live Workbench)
 
 <p align="center">
-  <img src="docs/concepts/05a-gameplay-non-debug.png" alt="CarlNX PC Developer — Native Gameplay Demo (Non-Debug)" width="960" />
+  <img src="docs/05a-gameplay-non-debug.png" alt="CarlNX PC Developer — Native Gameplay Demo (Non-Debug)" width="960" />
   <br />
   <em>Left: Native <code>carlnx_dev.exe</code> (x86_64, GLES2 via ANGLE D3D11, Handheld 720p) with CarlNX proportional 16:9 HUD. Right: Modding Workbench with live <code>carlnx.log</code> telemetry.</em>
 </p>
@@ -33,17 +33,9 @@ CarlNX PC Developer runs the game engine (`carlnx_dev.exe`) and the Workbench La
 ### 2. Native PC Gameplay with CarlNX Debug Menu (`PC` Mode)
 
 <p align="center">
-  <img src="docs/concepts/05b-gameplay-debug-menu.png" alt="CarlNX PC Developer — Native Gameplay Demo with CarlNX Debug Menu" width="960" />
+  <img src="docs/05b-gameplay-debug-menu.png" alt="CarlNX PC Developer — Native Gameplay Demo with CarlNX Debug Menu" width="960" />
   <br />
   <em>Real CarlNX Debug Menu (<code>L3 + R3</code>) running natively in <code>PC</code> mode — test skins, cheats, teleports, and missions directly on Windows without a Switch or emulator.</em>
-</p>
-
-### 3. Virtual SD Mapping & Switch Hardware Parity
-
-<p align="center">
-  <img src="docs/concepts/04-virtual-sd-profile.png" alt="CarlNX PC Developer — Virtual SD and Switch Target Profile" width="900" />
-  <br />
-  <em>Virtual SD (<code>sdmc:/switch/CarlNX/</code>) workspace mapping, automatic Windows case-sensitivity audit, 720p/1080p presets, strict <code>128 MB</code> streaming cap, and controller/touch parity.</em>
 </p>
 
 ---
