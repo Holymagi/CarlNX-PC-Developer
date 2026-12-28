@@ -136,6 +136,8 @@ CarlNX PC Developer uses a **two-process architecture** built from the shared Ca
 
 See [`docs/CONCEPT.md`](docs/CONCEPT.md) and [`docs/pc-dev-studio.md`](docs/pc-dev-studio.md) for the full technical design, feature guards, and CLI contract.
 
+To build both programs from source, see [`docs/building.md`](docs/building.md).
+
 ---
 
 ## Roadmap

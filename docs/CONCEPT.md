@@ -1,6 +1,6 @@
 # CarlNX PC Developer — Architecture & UI/UX Blueprint
 
-> **Status:** Finalized Pre-Alpha Blueprint (implementation starts after `CarlNX v0.8.1` and `v0.8.2` PS2-style menus are complete).
+> **Status:** Implemented. The engine (`v0.8.1`) and the launcher are complete for Windows (`x86_64`), and their source is in this repository; the first public release is being prepared. Linux and macOS are planned for `v0.3.0`. To build it, see [building.md](building.md).
 
 ## 1. Goals & Non-Goals
 
@@ -18,9 +18,9 @@
 
 ## 2. Repository & Two-Process Architecture
 
-### Partial Repository Split
-* **`Holymagi/CarlNX` (Engine):** Hosts the C++98/C11 engine (`carlnx_dev.exe`) built via `-DCARLNX_PC_DEV=ON`. Keeping the engine upstream guarantees zero code drift between Switch `.nro` and PC Developer builds.
-* **`Holymagi/CarlNX-PC-Developer` (Workbench UI & Packaging):** Hosts the Launcher GUI, ANGLE/SDL2/OpenAL packaging scripts, modder docs, and Windows `.zip` releases.
+### Repositories
+* **`Holymagi/CarlNX-PC-Developer` (this repository):** The complete source of PC Developer: the C++98/C11 engine (`carlnx_dev.exe`, built with `-DCARLNX_PC_DEV=ON`), the Launcher GUI, the packaging scripts and modder docs, and the Windows `.zip` releases.
+* **`Holymagi/CarlNX` (Switch):** The Nintendo Switch port and its `.nro` releases. Both share the same `sa_modern` / CarlNX engine code; the Switch paths (`__SWITCH__`) are kept here too, so that changes can move between the two.
 
 ### Two-Process Wrapper Model
 1. **Workbench Launcher UI (`CarlNXDevStudio.exe`):**
@@ -31,9 +31,9 @@
    * Renders a clean `1280×720` (Handheld) or `1920×1080` (Docked) viewport using **SDL2 + OpenAL Soft + prebuilt ANGLE (`libEGL.dll` / `libGLESv2.dll` on D3D11)**.
 
 ### Engine Guard Separation
-Code inside `Holymagi/CarlNX` will separate platform-specific `libnx` hooks from shared CarlNX features:
+The engine code separates platform-specific `libnx` hooks from shared CarlNX features ([pc-dev-guards.md](pc-dev-guards.md) has the details):
 * `CARLNX_PLATFORM_SWITCH` (`__SWITCH__`): Title Takeover, `hidGetTouchScreenStates`, HD Rumble, `swkbd`, `__libnx_exception_handler`, SaltyNX shared memory.
-* `CARLNX_FEATURE_COMMON` (Switch + `CARLNX_PC_DEV`): Proportional 16:9 Widescreen, Debug Menu, PS2 Menus (`v0.8.2`), Walkman Mode, Non-Blocking Logger, and `128 MB` Streaming Cap.
+* `CARLNX_FEATURE_COMMON` (Switch + `CARLNX_PC_DEV`): Proportional 16:9 Widescreen, Debug Menu, PS2 Menus (planned), Walkman Mode, Non-Blocking Logger, and `128 MB` Streaming Cap.
 
 ---
 
@@ -74,9 +74,9 @@ Based on the early workbench concept (`docs/concept-ui.png`), the MVP applies th
 
 ---
 
-## 5. Draft CLI Contract (`Launcher -> carlnx_dev.exe`)
+## 5. CLI Contract (`Launcher -> carlnx_dev.exe`)
 
-The Launcher controls `carlnx_dev.exe` through explicit CLI flags so the engine stays decoupled and testable standalone from a terminal:
+The Launcher controls `carlnx_dev.exe` through explicit CLI flags so the engine stays decoupled and testable standalone from a terminal. The full list of current options is in [pc-dev-guards.md](pc-dev-guards.md#command-line-options); the main ones are:
 
 | Flag | Example | Behavior |
 | :--- | :--- | :--- |
