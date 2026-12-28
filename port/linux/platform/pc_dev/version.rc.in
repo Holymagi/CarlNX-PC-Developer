@@ -1,0 +1,24 @@
+// CarlNX PC Developer: carlnx_dev.exe's version (GTASA_NRO_VERSION), which CarlNXDevStudio.exe and Windows' Properties
+// show without starting it
+1 VERSIONINFO
+FILEVERSION @PC_VERSION_NUMBERS@
+PRODUCTVERSION @PC_VERSION_NUMBERS@
+FILEOS 0x40004
+FILETYPE 0x1
+BEGIN
+  BLOCK "StringFileInfo"
+  BEGIN
+    BLOCK "040904B0"
+    BEGIN
+      VALUE "FileDescription", "CarlNX PC Developer: the game"
+      VALUE "FileVersion", "@GTASA_NRO_VERSION@"
+      VALUE "ProductName", "CarlNX PC Developer"
+      VALUE "ProductVersion", "@GTASA_NRO_VERSION@"
+      VALUE "LegalCopyright", "GPL-3.0-or-later"
+    END
+  END
+  BLOCK "VarFileInfo"
+  BEGIN
+    VALUE "Translation", 0x409, 1200
+  END
+END

@@ -1,0 +1,46 @@
+Other people's work in CarlNX PC Developer. The texts are in this folder.
+
+DLLs, as MSYS2 (https://www.msys2.org, UCRT64) builds them. Each can be replaced by another build of the same library:
+  SDL3.dll                              SDL 3                 zlib licence            SDL3.txt
+  SDL2.dll                              sdl2-compat           zlib licence            SDL2-compat.txt
+  libEGL.dll, libGLESv2.dll             ANGLE                 BSD-3-Clause            ANGLE.txt
+  libopenal-1.dll                       OpenAL Soft 1.25.2    LGPL-2.0-or-later       OpenAL-Soft-LGPL-2.0.txt
+      with a modified PFFFT                                   BSD-like (UCAR)         OpenAL-Soft-PFFFT.txt
+      and {fmt} 11.1.2                                        MIT                     OpenAL-Soft-fmt.txt
+      and Microsoft GSL                                       MIT                     OpenAL-Soft-GSL.txt
+  libogg-0.dll                          libogg                BSD-3-Clause            libogg.txt
+  libvorbis-0.dll, libvorbisfile-3.dll  libvorbis             BSD-3-Clause            libvorbis.txt
+  zlib1.dll                             zlib                  zlib licence            zlib.txt
+  libiconv-2.dll                        GNU libiconv          LGPL-2.1-or-later       libiconv-LGPL-2.1.txt
+  libgcc_s_seh-1.dll, libstdc++-6.dll   GCC's runtime         GPL-3.0 with exception  GCC-runtime-*.txt
+  libwinpthread-1.dll                   winpthreads           MIT and BSD-3-Clause    winpthreads.txt
+Their source: https://packages.msys2.org, each package's page.
+
+In CarlNXDevStudio.exe:
+  Dear ImGui 1.93.1, with stb           MIT                                           Dear-ImGui.txt
+
+In carlnx_dev.exe:
+  sa_modern                             see CREDITS.md
+  SilentPatch (parts)                   MIT                                           SilentPatch.txt
+  libpng 1.0.12                         libpng licence                                libpng.txt
+  zlib 1.1.3                            zlib licence                                  zlib-1.1.3.txt
+  libjpeg 6b                            IJG licence. This software is based in part on the work of the Independent
+                                        JPEG Group.                                   libjpeg.txt
+  dr_mp3, by David Reid                 public domain or MIT No Attribution, after minimp3 (CC0)
+  Kenney's Input Prompts                CC0, https://kenney.nl
+  pl_mpeg                               MIT:
+
+    Copyright (c) Dominic Szablewski, https://phoboslab.org
+
+    Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated
+    documentation files (the "Software"), to deal in the Software without restriction, including without limitation the
+    rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit
+    persons to whom the Software is furnished to do so, subject to the following conditions:
+
+    The above copyright notice and this permission notice shall be included in all copies or substantial portions of the
+    Software.
+
+    THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE
+    WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR
+    COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR
+    OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.

@@ -1,0 +1,26 @@
+{
+  "version": 6,
+  "cmakeMinimumRequired": { "major": 3, "minor": 25, "patch": 0 },
+  "configurePresets": [
+    {
+      "name": "pc-dev",
+      "displayName": "CarlNX PC Developer (Windows x86-64, MSYS2 UCRT64)",
+      "description": "carlnx_dev.exe: SDL2, ANGLE GL ES 2, OpenAL Soft. Run from the UCRT64 shell.",
+      "generator": "Ninja",
+      "binaryDir": "${sourceDir}/../../build/pc-dev",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "RelWithDebInfo",
+        "CARLNX_PC_DEV": "ON",
+        "GTASA_NRO_VERSION": "0.8.1",
+        "GTASA_PORT_ARCH": "x86_64",
+        "GTASA_PORT_WINDOW": "sdl2",
+        "GTASA_PORT_RENDERER": "gles2",
+        "GTASA_PORT_VULKAN": "off",
+        "GTASA_PORT_AUDIO": "openal",
+        "GTASA_PORT_USERTRACKS": "drmp3",
+        "GTASA_PORT_MOVIES": "plmpeg"
+      }
+    }
+  ],
+  "buildPresets": [ { "name": "pc-dev", "configurePreset": "pc-dev" } ]
+}
