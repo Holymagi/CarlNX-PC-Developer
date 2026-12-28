@@ -20,9 +20,9 @@ int main(int argc, char **argv)
     }
     const PortPcOptions &o = gPcOptions;
     printf("[00:00.000] [INFO] [Boot] game=%s|sd=%s|profile=%d|fps=%d|mb=%d|wide=%d|debug=%d|inspect=%d|audit=%d|strict=%d|"
-           "nomods=%d|stdout=%d|unknown=%s\n",
+           "nomods=%d|full=%d|stdout=%d|unknown=%s\n",
            o.gameDir.c_str(), o.virtualSd.c_str(), o.profile, o.fpsLimit, o.streamingMb, o.widescreen, o.debugMenu,
-           o.inspectTxd, o.caseAudit, o.caseStrict, o.noMods, o.logStdout, o.unknown.c_str());
+           o.inspectTxd, o.caseAudit, o.caseStrict, o.noMods, o.fullScreen, o.logStdout, o.unknown.c_str());
     for (int i = 1; i < argc; i++)
         printf("[00:00.000] [INFO] [Boot] left=%s\n", argv[i]);
     char folder[1024];

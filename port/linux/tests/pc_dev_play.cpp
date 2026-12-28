@@ -89,6 +89,33 @@ static void Profiles()
     CHECK(PortPcProfileWindow(2560, 1440) == PC_WINDOW_BORDERLESS);
 }
 
+static bool Fits(int gameWidth, int gameHeight, int roomWidth, int roomHeight, int width, int height)
+{
+    int w = 0, h = 0;
+    PortPcFitWindow(gameWidth, gameHeight, roomWidth, roomHeight, &w, &h);
+    if (w != width || h != height)
+        fprintf(stderr, "%dx%d in %dx%d: %dx%d\n", gameWidth, gameHeight, roomWidth, roomHeight, w, h);
+    return w == width && h == height;
+}
+
+// Alt+Enter: the whole desktop, and back to the window there was, or to a framed one where that was the whole desktop
+static void FullScreen()
+{
+    const PortPcWindow all[] = {PC_WINDOW_FRAMED, PC_WINDOW_BORDERLESS, PC_WINDOW_FULL_SCREEN};
+    for (int i = 0; i < 3; i++) {
+        CHECK(PortPcWindowAsked(PC_FULL_SCREEN_NOT_ASKED, all[i]) == all[i]);
+        CHECK(PortPcWindowAsked(PC_FULL_SCREEN_ON, all[i]) == PC_WINDOW_FULL_SCREEN);
+    }
+    CHECK(PortPcWindowAsked(PC_FULL_SCREEN_OFF, PC_WINDOW_FRAMED) == PC_WINDOW_FRAMED);
+    CHECK(PortPcWindowAsked(PC_FULL_SCREEN_OFF, PC_WINDOW_BORDERLESS) == PC_WINDOW_BORDERLESS);
+    CHECK(PortPcWindowAsked(PC_FULL_SCREEN_OFF, PC_WINDOW_FULL_SCREEN) == PC_WINDOW_FRAMED);
+    CHECK(Fits(1280, 720, 1920, 1040, 1280, 720) && Fits(1920, 1080, 2560, 1400, 1920, 1080));
+    CHECK(Fits(1920, 1080, 1920, 1040, 1664, 936));   // docked on a desktop of the same size, with a taskbar
+    CHECK(Fits(1920, 1080, 1080, 1880, 972, 546));    // a desktop on its side
+    CHECK(Fits(1280, 720, 1280, 680, 1088, 612));
+    CHECK(Fits(1920, 1080, 0, 0, 1920, 1080) && Fits(0, 0, 1920, 1040, 0, 0));  // not known: as it is
+}
+
 static void Pool()
 {
     const long long MB = 1024 * 1024;
@@ -158,6 +185,7 @@ int main()
     CHECK(PortPcDebugMenuEnabled());
     Angle();
     Profiles();
+    FullScreen();
     Pool();
 
     gPcOptions = PortPcOptions();

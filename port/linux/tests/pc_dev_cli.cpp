@@ -44,7 +44,7 @@ int main()
 {
     PortPcOptions o;
     CHECK(Parse("", &o) && o.gameDir.empty() && o.virtualSd.empty() && o.caseAudit == CASE_AUDIT_OFF && !o.caseStrict &&
-          !o.logStdout && o.widescreen == -1 && PortPcOptionsNotActive(o).empty());
+          !o.logStdout && o.widescreen == -1 && !o.fullScreen && PortPcOptionsNotActive(o).empty());
     // the document's own examples
     CHECK(Parse("--game-dir=D:\\Games\\GTASA_v1.0|--virtual-sd=.\\virtual_sd|--profile=handheld|--streaming-mb=128|"
                 "--fps-limit=60|--widescreen=1|--debug-menu|--inspect-txd|--case-audit|--case-strict|--log-stdout", &o));
@@ -61,6 +61,7 @@ int main()
     CHECK(Parse("--case-strict", &o) && o.caseAudit == CASE_AUDIT_ON && o.caseStrict);  // strict has the audit's lines
     CHECK(Parse("--case-audit=full|--case-strict", &o) && o.caseAudit == CASE_AUDIT_FULL && o.caseStrict);
     CHECK(!o.noMods && Parse("--no-mods|--log-stdout", &o) && o.noMods && o.logStdout);
+    CHECK(!o.fullScreen && Parse("--fullscreen|--profile=docked", &o) && o.fullScreen && o.profile == PC_PROFILE_DOCKED && left.empty());
     // what it doesn't know stays, and is named
     CHECK(Parse("--new-thing=1|file|--log-stdout|--diagnose", &o) && o.logStdout &&
           left == "--new-thing=1|file|--diagnose" && o.unknown == "--new-thing --diagnose");
@@ -69,7 +70,7 @@ int main()
                                "--profile", "--streaming-mb=49", "--streaming-mb=257", "--streaming-mb=128x",
                                "--streaming-mb=-128", "--streaming-mb=99999999999999", "--fps-limit=45",
                                "--widescreen=2", "--widescreen=", "--case-audit=all", "--case-audit=", "--debug-menu=1",
-                               "--log-stdout=0", "--no-mods=1"};
+                               "--log-stdout=0", "--no-mods=1", "--fullscreen=1"};
     for (unsigned i = 0; i < sizeof(bad) / sizeof(bad[0]); i++) {
         const std::string name = std::string(bad[i]).substr(0, strcspn(bad[i], "=|"));
         if (Parse(bad[i], &o) || error.compare(0, name.size() + 7, name + " takes ") != 0) {

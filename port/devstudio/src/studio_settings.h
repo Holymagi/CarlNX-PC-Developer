@@ -23,6 +23,7 @@ struct Settings
     int fpsLimit = 60;
     int streamingMb = kStreamingSwitch;
     bool widescreen = true;
+    bool fullScreen = false;  // --fullscreen
     bool debugMenu = true;
     bool inspectTxd = false;
     CaseAudit caseAudit = CaseAudit::On;

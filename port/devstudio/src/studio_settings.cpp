@@ -53,6 +53,8 @@ Settings ParseSettings(const std::string &text, const std::string &base)
             Number(value, kStreamingMin, kStreamingMax, &s.streamingMb);
         else if (key == "Widescreen")
             Bool(value, &s.widescreen);
+        else if (key == "Fullscreen")
+            Bool(value, &s.fullScreen);
         else if (key == "DebugMenu")
             Bool(value, &s.debugMenu);
         else if (key == "InspectTxd")
@@ -88,6 +90,7 @@ std::string FormatSettings(const Settings &s, const std::string &base)
     line("FpsLimit", std::to_string(s.fpsLimit));
     line("StreamingMB", std::to_string(s.streamingMb));
     line("Widescreen", flag(s.widescreen));
+    line("Fullscreen", flag(s.fullScreen));
     line("DebugMenu", flag(s.debugMenu));
     line("InspectTxd", flag(s.inspectTxd));
     line("CaseAudit", s.caseAudit == CaseAudit::Off ? "off" : s.caseAudit == CaseAudit::Full ? "full" : "on");

@@ -145,7 +145,8 @@ void Views::Profile()
             s.profile = profile ? Profile::Docked : Profile::Handheld;
             changed = true;
         }
-        Label(profile ? "Without a border, on the whole screen" : "In a window. In the menus, the mouse is a finger on the touchscreen");
+        Label(profile ? "Without a border, on the whole screen" : s.fullScreen ? "In the menus, the mouse is a finger on the touchscreen" :
+              "In a window. In the menus, the mouse is a finger on the touchscreen");
         const char *const rates[] = {"30 FPS", "60 FPS"};
         int rate = s.fpsLimit == 60;
         if (Segments("rates", rates, 2, &rate, all)) {
@@ -168,6 +169,7 @@ void Views::Profile()
         }
         ImGui::Dummy(ImVec2(0, Px(1)));
         changed |= Row("Widescreen 16:9", "Proportional HUD, menus and radar", &s.widescreen);
+        changed |= Row("Borderless fullscreen", "The picture scaled to the screen. Alt+Enter or F11 in the game", &s.fullScreen);
         changed |= Row("Debug Menu", "F10 or L3 + R3 opens it in the game", &s.debugMenu);
     }
     EndCard();

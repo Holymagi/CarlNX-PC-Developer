@@ -20,6 +20,16 @@ enum PortPcWindow {
 // the window for the profile on a desktop of this size
 PortPcWindow PortPcProfileWindow(int desktopWidth, int desktopHeight);
 
+// Borderless full screen, by --fullscreen, Alt+Enter or F11. Only the window changes: the game's size stays the
+// profile's, and the renderer scales the picture to the window
+enum PortPcFullScreen { PC_FULL_SCREEN_NOT_ASKED, PC_FULL_SCREEN_ON, PC_FULL_SCREEN_OFF };
+// the window for what was asked; `normal` is the one without it. Out of a full screen that is the normal one, it's a
+// framed window
+PortPcWindow PortPcWindowAsked(PortPcFullScreen asked, PortPcWindow normal);
+// the framed window's inside in that case: the game's size, or less, in its aspect, where the desktop's free part has no
+// room for it and the frame
+void PortPcFitWindow(int gameWidth, int gameHeight, int roomWidth, int roomHeight, int *width, int *height);
+
 extern "C" {
 // the Debug Menu's header (CarlNXDebugMenu.cpp)
 const char *PortPcProfileName(void);

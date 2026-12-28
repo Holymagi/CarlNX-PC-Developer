@@ -68,7 +68,8 @@ void Views::Dashboard()
     if (BeginCard("profile", card, false, ImGuiWindowFlags_NoScrollbar)) {
         const bool docked = app.settings.profile == Profile::Docked;
         CardTop(kSwitch, "Switch Target Profile", NULL, kText);
-        small(std::string(docked ? "Docked 1920x1080" : "Handheld 1280x720") + ", " + std::to_string(app.settings.fpsLimit) + " FPS");
+        small(std::string(docked ? "Docked 1920x1080" : "Handheld 1280x720") + ", " + std::to_string(app.settings.fpsLimit) + " FPS" +
+              (app.settings.fullScreen ? ", fullscreen" : ""));
         small("Streaming budget: " + std::to_string(app.settings.streamingMb) + " MB, GLES2");
     }
     EndCard();

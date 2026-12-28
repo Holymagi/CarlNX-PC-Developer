@@ -27,6 +27,7 @@ extern "C" void PortSwitchBootSplashGL(void *sdlWindow);
 extern "C" void PortSwitchShutdownSplashGL(void *sdlWindow);
 #endif
 #ifdef CARLNX_PC_DEV
+#include "pc_dev/pc_cli.h"
 #include "pc_dev/pc_video.h"
 #endif
 #include <pthread.h>
@@ -68,6 +69,12 @@ int gameWidth, gameHeight;  // the video mode's, which the renderer scales to th
 // heldX -1 for none), where the cursor goes when it ends
 bool relativeForDevice, relativeForPlay, relativeMouse;
 int heldX = -1, heldY;
+#ifdef CARLNX_PC_DEV
+PortPcFullScreen fullScreenAsked;  // --fullscreen's, then Alt+Enter's and F11's
+PortVideoMode shownMode;           // the last PortWindowSetVideoMode's, for the switch
+bool placed;                       // the window's place before full screen, to go back to
+int placedX, placedY;
+#endif
 
 // the event pumps (#4742): the thread SDL's video was initialised on, the only one that may read the window system's
 // events, and when they were last read (PortNanoseconds; 0 before the first), for PortWindowKeepAlive and the trace's
@@ -1067,14 +1074,24 @@ void PortWindowSetVideoMode(const PortVideoMode &mode)
 #endif
     bool fullScreen = mode.fullScreen && !getenv("GTASA_PORT_WINDOWED");
 #ifdef CARLNX_PC_DEV
+    shownMode = mode;
+    if (gPcOptions.fullScreen && fullScreenAsked == PC_FULL_SCREEN_NOT_ASKED)
+        fullScreenAsked = PC_FULL_SCREEN_ON;
+    PortPcWindow kind = fullScreen ? PC_WINDOW_FULL_SCREEN : PC_WINDOW_FRAMED;
+    int windowWidth = mode.width, windowHeight = mode.height;
     int profileWidth, profileHeight;
     const bool profile = PortPcProfileSize(&profileWidth, &profileHeight) && mode.width == profileWidth &&
                          mode.height == profileHeight;
     SDL_DisplayMode desktop;
-    if (profile && fullScreen && SDL_GetDesktopDisplayMode(SDL_GetWindowDisplayIndex(window), &desktop) == 0) {
-        const PortPcWindow kind = PortPcProfileWindow(desktop.w, desktop.h);
+    if (((profile && fullScreen) || fullScreenAsked != PC_FULL_SCREEN_NOT_ASKED) &&
+        SDL_GetDesktopDisplayMode(SDL_GetWindowDisplayIndex(window), &desktop) == 0) {
+        const PortPcWindow normal = profile && fullScreen ? PortPcProfileWindow(desktop.w, desktop.h) : kind;
+        kind = PortPcWindowAsked(fullScreenAsked, normal);
         fullScreen = kind == PC_WINDOW_FULL_SCREEN;
-        SDL_SetWindowBordered(window, kind == PC_WINDOW_BORDERLESS ? SDL_FALSE : SDL_TRUE);
+        SDL_Rect room;
+        if (kind == PC_WINDOW_FRAMED && normal == PC_WINDOW_FULL_SCREEN &&
+            SDL_GetDisplayUsableBounds(SDL_GetWindowDisplayIndex(window), &room) == 0)
+            PortPcFitWindow(mode.width, mode.height, room.w, room.h, &windowWidth, &windowHeight);
         PortSwitchLogInfo("[Window] profile=%s %dx%d %s, desktop %dx%d at %d Hz", PortPcProfileName(), mode.width,
                           mode.height,
                           kind == PC_WINDOW_FRAMED       ? "in a window" :
@@ -1087,7 +1104,12 @@ void PortWindowSetVideoMode(const PortVideoMode &mode)
     if (!fullScreen) {
         if (windowFullScreen)
             SDL_SetWindowFullscreen(window, 0);
+#ifdef CARLNX_PC_DEV
+        SDL_SetWindowBordered(window, kind == PC_WINDOW_BORDERLESS ? SDL_FALSE : SDL_TRUE);
+        SDL_SetWindowSize(window, windowWidth, windowHeight);
+#else
         SDL_SetWindowSize(window, mode.width, mode.height);
+#endif
         int display = SDL_GetWindowDisplayIndex(window);
         SDL_SetWindowPosition(window, SDL_WINDOWPOS_CENTERED_DISPLAY(display), SDL_WINDOWPOS_CENTERED_DISPLAY(display));
     } else if (!windowFullScreen && SDL_SetWindowFullscreen(window, SDL_WINDOW_FULLSCREEN_DESKTOP) != 0)
@@ -1098,6 +1120,51 @@ void PortWindowSetVideoMode(const PortVideoMode &mode)
     if (getenv("GTASA_PORT_TRACE"))
         fprintf(stderr, "SDL2: mode %dx%d, %s\n", mode.width, mode.height, fullScreen ? "full screen" : "windowed");
 }
+
+#ifdef CARLNX_PC_DEV
+// Borderless full screen on or off, while the game runs. The window, the GL context and the game's size stay: the next
+// frame is scaled to the window's new size (OS_ScreenSwapBuffers), and the mouse with it (GameRect)
+static void ToggleFullScreen()
+{
+    if (!window || gameWidth <= 0 || gameHeight <= 0)
+        return;
+    // where the held cursor goes when it's freed, on the game's screen
+    int left, top, width, height, x = heldX, y = heldY;
+    if (heldX >= 0 && GameRect(&left, &top, &width, &height)) {
+        x = (int)((long long)(heldX - left) * gameWidth / width);
+        y = (int)((long long)(heldY - top) * gameHeight / height);
+    }
+    const bool leaving = windowFullScreen;
+    if (!leaving) {
+        SDL_GetWindowPosition(window, &placedX, &placedY);
+        placed = true;
+    }
+    fullScreenAsked = leaving ? PC_FULL_SCREEN_OFF : PC_FULL_SCREEN_ON;
+    PortWindowSetVideoMode(shownMode);
+    if (leaving && placed)
+        SDL_SetWindowPosition(window, placedX, placedY);
+    if (heldX >= 0)
+        PortWindowWarpMouse(x, y);
+}
+
+// Alt+Enter and F11, which the game doesn't see, nor their release
+static bool IsFullScreenKey(const SDL_KeyboardEvent &key)
+{
+    static SDL_Keycode taken;
+    const SDL_Keycode sym = key.keysym.sym;
+    if (key.type == SDL_KEYUP) {
+        if (sym != taken)
+            return false;
+        taken = 0;
+        return true;
+    }
+    if (sym != SDLK_F11 && !((sym == SDLK_RETURN || sym == SDLK_KP_ENTER) && (key.keysym.mod & KMOD_ALT)))
+        return false;
+    taken = sym;
+    ToggleFullScreen();
+    return true;
+}
+#endif
 
 void PortWindowShow()
 {
@@ -1170,6 +1237,11 @@ bool PortWindowPollEvent(PortEvent *event)
                 // full screen, the window is the desktop's size and the camera keeps the mode's
                 if (windowFullScreen)
                     break;
+#ifdef CARLNX_PC_DEV
+                // nor a window smaller than the game's screen, or an old event of a size it had before
+                if (sdl.window.data1 != gameWidth || sdl.window.data2 != gameHeight)
+                    break;
+#endif
                 event->type = PORT_EVENT_RESIZE;
                 event->x = sdl.window.data1;
                 event->y = sdl.window.data2;
@@ -1180,6 +1252,10 @@ bool PortWindowPollEvent(PortEvent *event)
         case SDL_KEYUP:
             if (sdl.key.repeat)
                 break;
+#ifdef CARLNX_PC_DEV
+            if (IsFullScreenKey(sdl.key))
+                break;
+#endif
             event->type = PORT_EVENT_KEY;
             event->down = sdl.type == SDL_KEYDOWN;
             event->key = TranslateKey(sdl.key.keysym);

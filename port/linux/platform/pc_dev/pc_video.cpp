@@ -60,6 +60,29 @@ PortPcWindow PortPcProfileWindow(int desktopWidth, int desktopHeight)
     return desktopWidth > width && desktopHeight > height ? PC_WINDOW_BORDERLESS : PC_WINDOW_FULL_SCREEN;
 }
 
+PortPcWindow PortPcWindowAsked(PortPcFullScreen asked, PortPcWindow normal)
+{
+    if (asked == PC_FULL_SCREEN_ON)
+        return PC_WINDOW_FULL_SCREEN;
+    return asked == PC_FULL_SCREEN_OFF && normal == PC_WINDOW_FULL_SCREEN ? PC_WINDOW_FRAMED : normal;
+}
+
+void PortPcFitWindow(int gameWidth, int gameHeight, int roomWidth, int roomHeight, int *width, int *height)
+{
+    const int frameWidth = 16, frameHeight = 40;  // about Windows' own, with the title
+    *width = gameWidth;
+    *height = gameHeight;
+    if (gameWidth <= 0 || gameHeight <= 0 || roomWidth <= 0 || roomHeight <= 0 ||
+        (gameWidth + frameWidth <= roomWidth && gameHeight + frameHeight <= roomHeight))
+        return;
+    *width = roomWidth * 9 / 10;
+    *height = roomHeight * 9 / 10;
+    if ((long long)*width * gameHeight > (long long)*height * gameWidth)
+        *width = (int)((long long)*height * gameWidth / gameHeight);
+    else
+        *height = (int)((long long)*width * gameHeight / gameWidth);
+}
+
 extern "C" const char *PortPcProfileName(void)
 {
     return gPcOptions.profile == PC_PROFILE_HANDHELD ? "HANDHELD" :

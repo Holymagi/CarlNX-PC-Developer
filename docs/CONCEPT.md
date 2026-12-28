@@ -85,6 +85,7 @@ The Launcher controls `carlnx_dev.exe` through explicit CLI flags so the engine 
 | `--profile=<mode>` | `--profile=handheld` / `docked` | Sets target viewport (`1280×720` or `1920×1080`) and touch simulation |
 | `--streaming-mb=<n>` | `--streaming-mb=128` | Enforces Switch streaming pool cap (MB) |
 | `--fps-limit=<n>` | `--fps-limit=60` | Frame limiter (`30` or `60`) |
+| `--fullscreen` | `--fullscreen` | Starts in borderless full screen, the picture scaled to the desktop; `Alt+Enter` or `F11` switches it in the game |
 | `--widescreen=<0\|1>` | `--widescreen=1` | Enables/disables CarlNX proportional 16:9 HUD & menus |
 | `--debug-menu` | `--debug-menu` | Enables CarlNX Debug Menu shortcut on boot |
 | `--inspect-txd` | `--inspect-txd` | Enables verbose `.dff`/`.txd` load & texture-size warnings |

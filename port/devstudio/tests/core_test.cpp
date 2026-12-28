@@ -39,7 +39,7 @@ static void TestSettings()
     const std::string base = "C:\\Tools\\CarlNX";
     const Settings first = ParseSettings("", base);
     CHECK(!first.setupDone && first.profile == Profile::Handheld && first.fpsLimit == 60 && first.streamingMb == 128 &&
-          first.widescreen && first.debugMenu && !first.inspectTxd && first.caseAudit == CaseAudit::On &&
+          first.widescreen && !first.fullScreen && first.debugMenu && !first.inspectTxd && first.caseAudit == CaseAudit::On &&
           !first.caseStrict && first.mods && first.extraOptions.empty());
 
     Settings s;
@@ -50,14 +50,15 @@ static void TestSettings()
     s.fpsLimit = 30;
     s.streamingMb = 64;
     s.widescreen = s.debugMenu = s.mods = false;
-    s.inspectTxd = s.caseStrict = true;
+    s.inspectTxd = s.caseStrict = s.fullScreen = true;
     s.caseAudit = CaseAudit::Full;
     s.extraOptions = "--new-one=\"a b\"";
     s.unknown.emplace_back("FromTheFuture", "7");
     const std::string text = FormatSettings(s, base);
     CHECK(text.find("VirtualSD=virtual_sd\r\n") != std::string::npos);
     const Settings t = ParseSettings(text, base);
-    CHECK(FormatSettings(t, base) == text && t.gameDir == s.gameDir && t.virtualSd == s.virtualSd);
+    CHECK(FormatSettings(t, base) == text && t.gameDir == s.gameDir && t.virtualSd == s.virtualSd && t.fullScreen);
+    CHECK(!ParseSettings("Fullscreen=yes\n", base).fullScreen);
     // the portable folder moved
     CHECK(ParseSettings(text, "E:\\Else").virtualSd == "E:\\Else\\virtual_sd");
     // wrong values leave the defaults
@@ -297,7 +298,7 @@ static void TestProcess()
         Log log;
         CHECK(run.Start(Settings()) && run.End(&log).kind == EndKind::Clean);
         CHECK(run.Has("game=C:\\My Games\\GTA\\|sd=D:\\sd|profile=1|fps=60|mb=128|wide=1|debug=1|inspect=0|audit=1|strict=0|"
-                      "nomods=0|stdout=1|unknown=\n"));
+                      "nomods=0|full=0|stdout=1|unknown=\n"));
         CHECK(run.Has("cwd=" + root + " console=0"));
     }
     {
@@ -307,14 +308,14 @@ static void TestProcess()
         s.fpsLimit = 30;
         s.streamingMb = 256;
         s.widescreen = s.debugMenu = s.mods = false;
-        s.inspectTxd = s.caseStrict = true;
+        s.inspectTxd = s.caseStrict = s.fullScreen = true;
         s.caseAudit = CaseAudit::Full;
         s.extraOptions = "--new=\"a\\b c\\\" plain";
         Run run;
         Log log;
         CHECK(run.Start(s, "C:\\A\"B\\\\\"C") && run.End(&log).kind == EndKind::Clean);
         CHECK(run.Has("game=C:\\A\"B\\\\\"C|sd=D:\\sd|profile=2|fps=30|mb=256|wide=0|debug=0|inspect=1|audit=2|strict=1|nomods=1|"
-                      "stdout=1|unknown=--new\n"));
+                      "full=1|stdout=1|unknown=--new\n"));
         CHECK(run.Has("left=--new=a\\b c\\\n") && run.Has("left=plain\n"));
         s.caseAudit = CaseAudit::Off;
         s.caseStrict = false;

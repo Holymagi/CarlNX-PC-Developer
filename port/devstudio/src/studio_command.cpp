@@ -11,6 +11,8 @@ std::vector<std::string> BuildArguments(const Settings &s, const std::string &ga
     args.push_back("--fps-limit=" + std::to_string(s.fpsLimit));
     args.push_back("--streaming-mb=" + std::to_string(s.streamingMb));
     args.push_back(s.widescreen ? "--widescreen=1" : "--widescreen=0");
+    if (s.fullScreen)
+        args.push_back("--fullscreen");
     if (s.debugMenu)
         args.push_back("--debug-menu");
     if (s.inspectTxd)

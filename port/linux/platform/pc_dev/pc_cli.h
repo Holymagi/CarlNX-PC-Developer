@@ -24,6 +24,7 @@ struct PortPcOptions
     int streamingMb;  // --streaming-mb=50..256; 0: not given
     int fpsLimit;     // --fps-limit=30|60; 0: not given
     int widescreen;   // --widescreen=0|1; -1: not given
+    bool fullScreen;  // --fullscreen: Alt+Enter's, from the start (pc_video.h)
     bool debugMenu;   // --debug-menu
     bool inspectTxd;  // --inspect-txd (pc_inspect.h)
     bool noMods;      // --no-mods: neither modloader nor cleo (pc_mods.h, pc_cleo.h)

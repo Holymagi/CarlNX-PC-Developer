@@ -10,7 +10,7 @@ PortPcOptions gPcOptions;
 
 PortPcOptions::PortPcOptions()
     : caseAudit(CASE_AUDIT_OFF), caseStrict(false), logStdout(false), profile(PC_PROFILE_NONE), streamingMb(0),
-      fpsLimit(0), widescreen(-1), debugMenu(false), inspectTxd(false), noMods(false)
+      fpsLimit(0), widescreen(-1), fullScreen(false), debugMenu(false), inspectTxd(false), noMods(false)
 {
 }
 
@@ -38,6 +38,7 @@ const Option kOptions[] = {
     {"--fps-limit", NEEDS_VALUE, "30 or 60"},
     {"--widescreen", NEEDS_VALUE, "0 or 1"},
     {"--case-audit", MAY_HAVE_VALUE, "no value, or full"},
+    {"--fullscreen", NO_VALUE, "no value"},
     {"--debug-menu", NO_VALUE, "no value"},
     {"--inspect-txd", NO_VALUE, "no value"},
     {"--case-strict", NO_VALUE, "no value"},
@@ -83,7 +84,9 @@ bool Set(PortPcOptions *options, const char *name, const char *value)
         options->caseAudit = value && !strcmp(value, "full") ? CASE_AUDIT_FULL : CASE_AUDIT_ON;
         return !value || options->caseAudit == CASE_AUDIT_FULL;
     }
-    if (!strcmp(name, "--debug-menu"))
+    if (!strcmp(name, "--fullscreen"))
+        options->fullScreen = true;
+    else if (!strcmp(name, "--debug-menu"))
         options->debugMenu = true;
     else if (!strcmp(name, "--inspect-txd"))
         options->inspectTxd = true;

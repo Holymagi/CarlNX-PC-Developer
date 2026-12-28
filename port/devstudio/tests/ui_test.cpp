@@ -204,6 +204,11 @@ static void TestProfile(App &app)
     Click("60 FPS");
     Click("Mods and saves");
     CHECK(s.profile == Profile::Handheld && s.fpsLimit == 60 && s.caseAudit == CaseAudit::On);
+    Click("Borderless fullscreen");
+    CHECK(s.fullScreen && app.GetCommandLine().find(" --fullscreen ") != std::string::npos);
+    Picture("profile_fullscreen");
+    Click("Borderless fullscreen");
+    CHECK(!s.fullScreen && app.GetCommandLine().find("--fullscreen") == std::string::npos);
     Click("Strict case");
     CHECK(s.caseStrict);
     Click("Strict case");

@@ -108,13 +108,28 @@ the log.
 | `--log-stdout` | works |
 | `--profile=handheld` | 1280x720 in a window; no start-up dialog; widescreen on; the mouse is a finger in the menus |
 | `--profile=docked` | 1920x1080 without a border on the whole desktop, scaled on a smaller one; no dialog; widescreen on |
+| `--fullscreen` | starts in borderless full screen, as after Alt+Enter (below) |
 | `--widescreen=0\|1` | over the profile's; without either, the menu's setting |
 | `--fps-limit=30\|60` | until the menu's limit is changed; without it, the menu's |
 | `--streaming-mb=<50 to 256>` | without it `StreamingBudgetMB` in `settings.ini`, else 128 |
 | `--debug-menu` | F10 or L3 + R3 opens the Debug Menu; without it nothing does |
 | `--inspect-txd` | each TXD and model is a line in the log, with its sizes and warnings (below) |
 
-The profile, widescreen and FPS options are for the session: they are not written to `gta_sa.set` or `settings.ini`.
+The profile, full screen, widescreen and FPS options are for the session: they are not written to `gta_sa.set` or `settings.ini`.
+
+### Borderless full screen
+
+**Alt+Enter** or **F11** turns it on and off while the game runs, in play, in the menus and in the movies. The game doesn't
+see those keys, so F11 can't be one of its controls. It's a window without a border on the whole desktop
+(`SDL_WINDOW_FULLSCREEN_DESKTOP`), so the display's mode doesn't change and Alt+Tab works as usual.
+
+Only the window changes. The game still draws at the profile's 1280x720 or 1920x1080, and that picture is scaled to the
+desktop, with black bars where its aspect isn't 16:9. The GL context stays, and so do memory use and what a Switch would
+show. The mouse and the handheld profile's finger follow the scaled picture.
+
+Going back gives the window there was, in its old place. Where the profile fills the desktop by itself (docked on a 1920x1080
+one), it's a window with a frame, made smaller to fit. The log has a `[Window]` line for each change. The switch isn't
+remembered: the next start goes by `--fullscreen`, which is *Borderless fullscreen* in the launcher.
 
 ## Mods: the `modloader` folder
 
