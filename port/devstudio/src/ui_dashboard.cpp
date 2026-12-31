@@ -60,7 +60,8 @@ void Views::Dashboard()
                     types[type.first] += type.second;
             }
         small(!app.settings.mods ? "The clean game is started (--no-mods)" : names.empty() ? "No mod folder is on" : names);
-        small(std::to_string(types["dff"]) + " .dff, " + std::to_string(types["txd"]) + " .txd, " + std::to_string(scripts) +
+        small(std::to_string(types["dff"]) + " .dff, " + std::to_string(types["txd"]) + " .txd, " +
+              (types["img"] ? std::to_string(types["img"]) + " .img, " : "") + std::to_string(scripts) +
               (scripts == 1 ? " script" : " scripts"));
     }
     EndCard();

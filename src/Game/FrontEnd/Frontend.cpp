@@ -62,17 +62,24 @@ void EmptyFrontendFunction2() // real name unknown: an empty function nothing ca
 #include "../skeleton/skeleton.h"
 #include "../win/osw.h"
 #ifdef CARLNX_FEATURE_COMMON
+#include "CarlNXControllerDiagram.h"
 extern "C" {
 #ifdef CARLNX_PC_DEV
 int CarlNXPadInUse(void);
 int PortPcTouchEnabled(void);  // pc_touch.cpp: the mouse is the handheld's finger
 #endif
+int CarlNXGetSwitchControllerType(void);
+int CarlNXSwitchShowsProController(void);
+int CarlNXGetSwitchCameraSensitivityPercent(void);
+int CarlNXGetSwitchAimSensitivityPercent(void);
+int CarlNXGetSwitchVibrationStrengthPercent(void);
 int CarlNXGetSwitchControlLayout(void);
 int CarlNXGetSwitchStickDeadzonePercent(void);
 int CarlNXGetSwitchGyroAim(void);
 int CarlNXGetSwitchGyroSensitivityPercent(void);
 int CarlNXGetSwitchGyroInvertY(void);
 }
+bool8 GetVSyncSetting();  // Frontend_PC.cpp
 #endif
 #include "../RwStuff/TexturePool.h"
 #include <stdio.h>
@@ -302,6 +309,9 @@ void CMenuManager::UnloadTextures()
 {
     int32 FrontEndTxdId;
 
+#ifdef __SWITCH__
+    CarlNXUnloadControllerDiagram();
+#endif
     if (!TexturesLoaded)
         return;
 
@@ -555,6 +565,10 @@ void CMenuManager::DrawBackground()
         DrawQuitGameScreen();
         break;
     default:
+#ifdef __SWITCH__
+        if (CurrentScreen == SCR_CONTROLLER_CONFIG_PC)
+            CarlNXDrawControllerDiagram();
+#endif
         DrawStandardMenus(true);
         break;
     }
@@ -783,6 +797,13 @@ void CMenuManager::DrawStandardMenus(bool8 DrawingCurrentScreen)
             CFont::SetEdge(1);
             CFont::SetColor(HudColour.GetRGBA(HUD_COLOUR_LIGHTBLUE));
             CFont::SetDropColor(HudColour.GetRGBA(HUD_COLOUR_BLACK));
+#ifdef __SWITCH__
+            if (CurrentScreen == SCR_CONTROLLER_JOYPADSETTINGS)  // the controller's own name for PC's Joypad Settings
+                CFont::PrintString(StretchX(MENU_TITLE_X), StretchY(MENU_TITLE_Y),
+                                   (char *)(CarlNXSwitchShowsProController() ? "Pro Controller Settings"
+                                                                             : "Joy-Con Settings"));
+            else
+#endif
             CFont::PrintString(StretchX(MENU_TITLE_X), StretchY(MENU_TITLE_Y), TheText.Get(aScreens[CurrentScreen].m_szTitle));
         }
     }
@@ -971,10 +992,14 @@ void CMenuManager::DrawStandardMenus(bool8 DrawingCurrentScreen)
             }
             else if (aScreens[CurrentScreen].m_aEntries[OptionLoop].m_nTextType == TI_MOUSEJOYPAD)
             {
+#ifdef __SWITCH__
+                pMainString = (char *)(CarlNXSwitchShowsProController() ? "PRO CON SETTINGS" : "JOY-CON SETTINGS");
+#else
                 if (m_ControlMethod == CONTROL_METHOD_MOUSE_KEYBOARD)
                     pMainString = TheText.Get("FEC_MOU");
                 else
                     pMainString = TheText.Get("FEJ_TIT");
+#endif
             }
             else
                 pMainString = TheText.Get(aScreens[CurrentScreen].m_aEntries[OptionLoop].m_szName);
@@ -1146,6 +1171,9 @@ void CMenuManager::DrawStandardMenus(bool8 DrawingCurrentScreen)
                     pExtraString = TheText.Get("FEM_OFF");
                 break;
             case MENUOPT_ONOFF_JOY_RIGHT_Y_INVERSION:
+#ifdef __SWITCH__
+                pMainString = (char *)"INVERT LOOK";
+#endif
                 if (m_PrefsJoyRightYInvert)
                     pExtraString = TheText.Get("FEM_ON");
                 else
@@ -1186,6 +1214,60 @@ void CMenuManager::DrawStandardMenus(bool8 DrawingCurrentScreen)
                 break;
             }
 #ifdef CARLNX_PLATFORM_SWITCH
+            case MENUOPT_SWITCH_CONTROLLER_TYPE:
+                AsciiToGxtChar("CONFIGURATION", gGxtString);
+                pMainString = gGxtString;
+                if (CarlNXGetSwitchControllerType() == 0)
+                    pExtraString = (char *)(CarlNXSwitchShowsProController() ? "AUTO (PRO CON)" : "AUTO (JOY-CON)");
+                else
+                    pExtraString = (char *)(CarlNXSwitchShowsProController() ? "PRO CONTROLLER" : "JOY-CON");
+                break;
+#endif
+            case MENUOPT_SWITCH_CAMERA_SENSITIVITY:
+            case MENUOPT_SWITCH_AIM_SENSITIVITY:
+            {
+                const bool aim =
+                    aScreens[CurrentScreen].m_aEntries[OptionLoop].m_nAction == MENUOPT_SWITCH_AIM_SENSITIVITY;
+                AsciiToGxtChar(aim ? "AIM SENSITIVITY" : "CAMERA SENSITIVITY", gGxtString);
+                pMainString = gGxtString;
+                sprintf(PrintString, "%d%%", aim ? CarlNXGetSwitchAimSensitivityPercent()
+                                                 : CarlNXGetSwitchCameraSensitivityPercent());
+                pExtraString = PrintString;
+                break;
+            }
+#ifdef CARLNX_PLATFORM_SWITCH
+            case MENUOPT_SWITCH_SWAP_STICK_AXES:
+                AsciiToGxtChar("SWAP STICK AXES", gGxtString);
+                pMainString = gGxtString;
+                if (m_PrefsJoyLeftAxisInvert && m_PrefsJoyRightAxisInvert)
+                    pExtraString = (char *)"BOTH";
+                else if (m_PrefsJoyLeftAxisInvert)
+                    pExtraString = (char *)"LEFT";
+                else if (m_PrefsJoyRightAxisInvert)
+                    pExtraString = (char *)"RIGHT";
+                else
+                    pExtraString = TheText.Get("FEM_OFF");
+                break;
+            case MENUOPT_SWITCH_INVERT_LEFT_STICK:
+                AsciiToGxtChar("INVERT LEFT STICK", gGxtString);
+                pMainString = gGxtString;
+                if (m_PrefsJoyLeftXInvert && m_PrefsJoyLeftYInvert)
+                    pExtraString = (char *)"BOTH";
+                else if (m_PrefsJoyLeftXInvert)
+                    pExtraString = (char *)"X";
+                else if (m_PrefsJoyLeftYInvert)
+                    pExtraString = (char *)"Y";
+                else
+                    pExtraString = TheText.Get("FEM_OFF");
+                break;
+            case MENUOPT_SWITCH_VIBRATION_STRENGTH:
+            {
+                const int strength = CarlNXGetSwitchVibrationStrengthPercent();
+                AsciiToGxtChar("VIBRATION STRENGTH", gGxtString);
+                pMainString = gGxtString;
+                pExtraString = (char *)(strength <= 50 ? "LOW" : strength <= 75 ? "NORMAL" : "STRONG");
+                break;
+            }
             case MENUOPT_SWITCH_GYRO_AIM:
                 AsciiToGxtChar("GYRO AIMING", gGxtString);
                 pMainString = gGxtString;
@@ -1201,6 +1283,13 @@ void CMenuManager::DrawStandardMenus(bool8 DrawingCurrentScreen)
                 pExtraString = PrintString;
                 break;
             }
+#endif
+            case MENUOPT_SWITCH_VSYNC:
+                AsciiToGxtChar("VSYNC", gGxtString);
+                pMainString = gGxtString;
+                pExtraString = TheText.Get(GetVSyncSetting() ? "FEM_ON" : "FEM_OFF");
+                break;
+#ifdef CARLNX_PLATFORM_SWITCH
             case MENUOPT_SWITCH_GYRO_INVERT_Y:
                 AsciiToGxtChar("GYRO INVERT Y", gGxtString);
                 pMainString = gGxtString;
@@ -1288,6 +1377,14 @@ void CMenuManager::DrawStandardMenus(bool8 DrawingCurrentScreen)
                 CFont::PrintString(StretchX(aScreens[CurrentScreen].m_aEntries[OptionLoop].m_nX),
                                    StretchY(aScreens[CurrentScreen].m_aEntries[OptionLoop].m_nY), pMainString);
 
+#ifdef __SWITCH__
+            // the controller screens' values may be long ("AUTO (JOY-CON)"): where the option's name ends, before the
+            // font is the value's
+            float NameEnd = 0.0f;
+            if (pMainString && (CurrentScreen == SCR_CONTROLLER_CONFIG_PC || CurrentScreen == SCR_CONTROLLER_JOYPADSETTINGS))
+                NameEnd = StretchX(aScreens[CurrentScreen].m_aEntries[OptionLoop].m_nX) +
+                          CFont::GetStringWidth(pMainString, true, false);
+#endif
             if (pExtraString)
             {
                 CFont::SetFontStyle(FO_FONT_STYLE_SPACEAGE);
@@ -1300,6 +1397,16 @@ void CMenuManager::DrawStandardMenus(bool8 DrawingCurrentScreen)
                     CFont::SetScale(StretchSizeX(0.56f), StretchY(1.0f));
                 else
                     CFont::SetScale(StretchSizeX(0.7f), StretchY(1.0f));
+#ifdef __SWITCH__
+                if (NameEnd > 0.0f)
+                {
+                    const float Room = RsGlobal.screenWidth - StretchX(MENU_VALUE_RIGHT_MARGIN + 12.0f) - NameEnd;
+                    const float ValueWidth = CFont::GetStringWidth(pExtraString, true, false);
+                    if (ValueWidth > Room)
+                        CFont::SetScale(StretchSizeX(0.7f) * (Room > ValueWidth * 0.6f ? Room / ValueWidth : 0.6f),
+                                        StretchY(1.0f));
+                }
+#endif
                 CFont::PrintString(RsGlobal.screenWidth - StretchX(MENU_VALUE_RIGHT_MARGIN),
                                    StretchY(aScreens[CurrentScreen].m_aEntries[OptionLoop].m_nY), pExtraString);
             }

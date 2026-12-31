@@ -1,9 +1,20 @@
 // CarlNX PC Developer: --profile's size and window, ANGLE's name (platform/pc_dev/pc_video.cpp), and the streaming
-// pool's size and warnings (pc_game.cpp).
+// pool's size and warnings (pc_game.cpp), and the console's answers (pc_switch.cpp).
 #include "../platform/platform.h"
 #include "../platform/pc_dev/pc_cli.h"
 #include "../platform/pc_dev/pc_game.h"
 #include "../platform/pc_dev/pc_video.h"
+
+extern "C" {
+int PortSwitchAppendReport(const char *name, const char *text);
+int PortSwitchIsDocked(void);
+unsigned PortSwitchAwayCount(void);
+int PortUpscalerMode();
+void PortUpscalerSetMode(int mode);
+int PortUpscalerNext(int mode, int direction);
+const char *PortUpscalerPresetName();
+const char *PortUpscalerDescription();
+}
 
 #include <direct.h>
 #include <stdio.h>
@@ -74,19 +85,23 @@ static void Profiles()
 {
     int width = 7, height = 7;
     gPcOptions = PortPcOptions();
-    CHECK(!PortPcProfileSize(&width, &height) && width == 7 && !strcmp(PortPcProfileName(), "CUSTOM"));
+    CHECK(!PortPcProfileSize(&width, &height) && width == 7 && !strcmp(PortPcProfileName(), "CUSTOM") && !PortSwitchIsDocked());
     gPcOptions.profile = PC_PROFILE_HANDHELD;
     CHECK(PortPcProfileSize(&width, &height) && width == 1280 && height == 720);
-    CHECK(!strcmp(PortPcProfileName(), "HANDHELD"));
+    CHECK(!strcmp(PortPcProfileName(), "HANDHELD") && PortSwitchIsDocked() == 0);
     CHECK(PortPcProfileWindow(1920, 1080) == PC_WINDOW_FRAMED && PortPcProfileWindow(1366, 768) == PC_WINDOW_FRAMED);
     CHECK(PortPcProfileWindow(1280, 720) == PC_WINDOW_FULL_SCREEN);
     gPcOptions.profile = PC_PROFILE_DOCKED;
     CHECK(PortPcProfileSize(&width, &height) && width == 1920 && height == 1080);
-    CHECK(!strcmp(PortPcProfileName(), "DOCKED"));
+    CHECK(!strcmp(PortPcProfileName(), "DOCKED") && PortSwitchIsDocked() == 1);
     CHECK(PortPcProfileWindow(1920, 1080) == PC_WINDOW_FULL_SCREEN);  // 1:1
     CHECK(PortPcProfileWindow(1366, 768) == PC_WINDOW_FULL_SCREEN);   // scaled
     CHECK(PortPcProfileWindow(1920, 1200) == PC_WINDOW_FULL_SCREEN);  // 1:1, bars above and below
     CHECK(PortPcProfileWindow(2560, 1440) == PC_WINDOW_BORDERLESS);
+    CHECK(PortSwitchAwayCount() == 0);
+    PortUpscalerSetMode(3);  // from a Switch's settings.ini
+    CHECK(PortUpscalerMode() == 0 && PortUpscalerNext(0, 1) == 0 && !PortUpscalerPresetName());
+    CHECK(!strcmp(PortUpscalerDescription(), "OFF"));
 }
 
 static bool Fits(int gameWidth, int gameHeight, int roomWidth, int roomHeight, int width, int height)
@@ -165,6 +180,21 @@ static void Budget()
     CHECK(PortPcStreamingBudget() == 60 * MB && Count("budget=60MB (--streaming-mb)") == 1);
 }
 
+// the benchmark's report: beside the user folder, not in it, and a second one goes after the first
+static void Report()
+{
+    CHECK(PortSwitchAppendReport("report.txt", "one ") == 1 && PortSwitchAppendReport("report.txt", "two") == 1);
+    const std::string path = std::string(PortPcVirtualSd()) + "/switch/CarlNX/report.txt";
+    char text[16] = "";
+    FILE *file = fopen(path.c_str(), "rb");
+    CHECK(file != NULL);
+    if (file) {
+        fread(text, 1, sizeof(text) - 1, file);
+        fclose(file);
+    }
+    CHECK(!strcmp(text, "one two"));
+}
+
 int main()
 {
     // settings.ini in a folder of this test's own, before anything asks where the virtual SD is: the default one is the
@@ -187,6 +217,7 @@ int main()
     Profiles();
     FullScreen();
     Pool();
+    Report();
 
     gPcOptions = PortPcOptions();
     Budget();

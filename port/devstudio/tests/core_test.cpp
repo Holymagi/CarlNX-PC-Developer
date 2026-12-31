@@ -196,6 +196,74 @@ static void TestScan()
           IsFile(Join(root, modloader + ".Pack\\b.dff")) && IsFile(Join(root, modloader + "Pack\\new.txd")));
 }
 
+// an archive with files of these sizes, in sectors; its data is all zeros
+static std::string ImgOf(const std::vector<std::pair<std::string, unsigned>> &files)
+{
+    std::string head = "VER2";
+    const auto number = [&head](unsigned value, int bytes) {
+        for (int i = 0; i < bytes; i++)
+            head += (char)(value >> i * 8 & 0xff);
+    };
+    number((unsigned)files.size(), 4);
+    unsigned sector = 1;
+    for (const auto &file : files) {
+        number(sector, 4);
+        number(file.second, 4);
+        head += (file.first + std::string(24, '\0')).substr(0, 24);
+        sector += file.second;
+    }
+    head.resize(sector * 2048);
+    return head;
+}
+
+static void TestArchives()
+{
+    const std::string sd = Join(root, "imgs"), modloader = "imgs\\switch\\CarlNX\\modloader\\";
+    Put(modloader + "Alpha\\gta3.img", ImgOf({{"a.dff", 1}}));
+    Put(modloader + "Alpha\\anim.img", "x");
+    Put(modloader + "Alpha\\custom.img", ImgOf({{"a.dff", 1}}));
+    Put(modloader + "Alpha\\player.img\\torso.txd", "a folder, not an archive");
+    Put(modloader + "Broken\\gta3.img", "VER2" + std::string("\5\0\0\0", 4) + std::string(100, 'x'));
+    Put(modloader + "Zeta\\models\\GTA3.IMG", ImgOf({{"a.dff", 1}, {"big.txd", 4097}, {"c.col", 0}}));
+    Put(modloader + ".Zzz\\gta3.img", ImgOf({{"a.dff", 1}}));
+    SdScan scan = ScanSd(sd);
+    CHECK(scan.mods.size() == 4 && scan.mods[0].folder == ".Zzz" && scan.mods[3].name == "Zeta");
+    const Mod &off = scan.mods[0], &alpha = scan.mods[1], &broken = scan.mods[2], &zeta = scan.mods[3];
+    CHECK(off.archives.size() == 1 && off.archives[0].why.empty() && off.archives[0].files == 1);
+    CHECK(DescribeTypes(alpha) == "1 .txd, 3 .img" && alpha.archives.size() == 3 && alpha.heavy.empty());
+    CHECK(alpha.archives[0].name == "anim.img" && alpha.archives[0].why == "the game never reads this one");
+    CHECK(alpha.archives[1].name == "custom.img" && alpha.archives[1].why == "the game has no archive of this name");
+    CHECK(alpha.archives[2].name == "gta3.img" && alpha.archives[2].why == "Zeta has one too, and the last mod's is used");
+    CHECK(broken.archives.size() == 1 && broken.archives[0].why.find("cut short or damaged") != std::string::npos);
+    // the archive itself is over 8 MB, and only the file in it is named
+    CHECK(zeta.archives.size() == 1 && zeta.archives[0].shown == "models/GTA3.IMG" && zeta.archives[0].why.empty() &&
+          zeta.archives[0].files == 3 && zeta.archives[0].moved == 0 && zeta.bytes > (8u << 20));
+    CHECK(zeta.heavy.size() == 1 && zeta.heavy[0] == "models/GTA3.IMG: big.txd (8.0 MB)");
+
+    // an editor can save it, rename it and delete it, and a scan leaves nothing open
+    const std::string path = Join(root, modloader + "Zeta\\models\\GTA3.IMG");
+    std::string error;
+    FILE *const file = OpenToRead(path, &error);
+    CHECK(file && error.empty());
+    std::error_code code;
+    std::filesystem::rename(ToPath(path), ToPath(path + ".old"), code);
+    CHECK(!code);
+    if (file)
+        fclose(file);
+    CHECK(std::filesystem::remove(ToPath(path + ".old"), code) && !code);
+    CHECK(!OpenToRead(path, &error) && !error.empty());
+    scan = ScanSd(sd);
+    CHECK(scan.mods[1].archives[2].why.empty());  // Alpha's is the last one now
+    // changed without a rebuild: the list's second file is before its first
+    const std::string two = ImgOf({{"a.txd", 1}, {"a.dff", 1}});
+    Put(modloader + "Alpha\\gta3.img", two.substr(0, 8) + two.substr(40, 32) + two.substr(8, 32) + two.substr(72));
+    scan = ScanSd(sd);
+    CHECK(scan.mods[1].archives[2].why.empty() && scan.mods[1].archives[2].files == 2 &&
+          scan.mods[1].archives[2].moved == 1);
+    std::filesystem::remove_all(ToPath(sd), code);
+    CHECK(!code);
+}
+
 static void TestNro()
 {
     CHECK(Sha256("") == "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855");
@@ -229,6 +297,17 @@ static void TestNro()
     CHECK(!ImportNro(Join(root, "not.nro"), sd, &imported, &error) && !IsFile(NroPath(sd)));
     CHECK(ImportNro(Join(root, "good.nro"), sd, &imported, &error) && ReadNro(NroPath(sd)).sha256 == info.sha256);
     CHECK(!ImportNro(Join(root, "cut.nro"), sd, &imported, &error) && ReadNro(NroPath(sd)).good);  // kept
+}
+
+static void TestVersions()
+{
+    // the .nro is compared with the engine's, whatever PC Developer's own is
+    const ExeVersions now = GetExeVersions(Join(GetExeFolder(), "devstudio_fake_game.exe"));
+    CHECK(now.pc == "2.3.4" && now.engine == "1.0.1");
+    const ExeVersions old = GetExeVersions(Join(GetExeFolder(), "devstudio_core_test.exe"));
+    CHECK(old.pc.empty() && old.engine == "0.8.1");
+    const ExeVersions none = GetExeVersions(Join(GetExeFolder(), "none.exe"));
+    CHECK(none.pc.empty() && none.engine.empty());
 }
 
 struct Run
@@ -391,7 +470,9 @@ int main()
     TestPaths();
     TestLog();
     TestScan();
+    TestArchives();
     TestNro();
+    TestVersions();
     TestProcess();
     std::error_code code;
     std::filesystem::remove_all(ToPath(root), code);  // this run's own

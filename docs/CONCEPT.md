@@ -1,93 +1,134 @@
 # CarlNX PC Developer — Architecture & UI/UX Blueprint
 
-> **Status:** Implemented. The engine (`v0.8.1`) and the launcher are complete for Windows (`x86_64`), and their source is in this repository; the first public release is being prepared. Linux and macOS are planned for `v0.3.0`. To build it, see [building.md](building.md).
+> **Status:** PC Developer `1.0.0`, on the CarlNX `v1.0.0` engine (the Nintendo Switch release's). The engine and the launcher are for Windows (`x86_64`). Linux and macOS come after it. To build it, see [building.md](building.md).
 
 ## 1. Goals & Non-Goals
 
 ### Goals
-* Provide a native Windows `x86_64` modding workbench backed by the exact same `sa_modern` / CarlNX codebase used on Nintendo Switch.
-* Eliminate the microSD swap loop, `prod.keys` requirement, and Switch emulator overhead for daily mod & UI testing.
-* Catch Switch-specific failure modes early on PC: **128 MB streaming budget**, **GLES2 shader/texture quirks**, and **file path case-sensitivity mismatches**.
+* A native Windows `x86_64` workbench for testing skins, assets and scripts, with the same `sa_modern` / CarlNX engine code as on the Nintendo Switch.
+* No microSD swapping, `prod.keys` or Switch emulator for daily mod and UI tests.
+* Catch on the PC what fails on the Switch: the **128 MB streaming budget**, **GLES2 shader and texture limits**, **high-poly skins**, and **file names in the wrong case**.
 
 ### Non-Goals
-* **No Switch Emulation:** Does not execute `.nro` binaries or HorizonOS services.
-* **No Legacy 32-bit `.asi` Support:** Old PC `.asi` plugins hook 32-bit x86 `gta_sa.exe` addresses and are fundamentally incompatible with `x86_64` and Switch `ARM64`.
-* **No Bundled Game Assets:** Strictly BYOA (GTA: San Andreas PC v1.0).
+* **No Switch emulation:** it never runs `.nro` files or HorizonOS services.
+* **No 32-bit `.asi` plugins:** they patch addresses of the x86 `gta_sa.exe`, which neither `x86_64` nor the Switch's `ARM64` has.
+* **No game files included:** bring your own GTA: San Andreas PC v1.0 (BYOA).
 
 ---
 
-## 2. Repository & Two-Process Architecture
+## 2. Two Versions
+
+PC Developer and its engine are numbered apart, since a fix to the launcher isn't a new engine.
+
+| | PC Developer | CarlNX engine |
+| :--- | :--- | :--- |
+| Now | `1.0.0` | `1.0.0` |
+| CMake (`port/linux/CMakePresets.json`) | `CARLNX_PC_VERSION` | `GTASA_NRO_VERSION` |
+| In `carlnx_dev.exe`'s version resource | `FileVersion`, `ProductVersion` | `EngineVersion` |
+| Shown | the watermark `CARLNX PC DEVELOPER 1.0.0`, the Debug Menu, the `.zip`'s name | the log's first line, the benchmark's report |
+| Compared with `gta_sa.nro` | never | always |
+
+The launcher shows both next to its title. The game's log has both in one line: `[Boot] pc_version=1.0.0 engine_version=1.0.0 platform=windows-x86_64`.
+
+The watermark is *Version Watermark* in the Debug Menu's Settings, on by default. It has no `BETA`: that is the Switch's, from `CARLNX_BETA_BUILD`, which is off here. Freecam's clean pictures and the benchmark don't have it.
+
+---
+
+## 3. Repositories & Two-Process Architecture
 
 ### Repositories
-* **`Holymagi/CarlNX-PC-Developer` (this repository):** The complete source of PC Developer: the C++98/C11 engine (`carlnx_dev.exe`, built with `-DCARLNX_PC_DEV=ON`), the Launcher GUI, the packaging scripts and modder docs, and the Windows `.zip` releases.
-* **`Holymagi/CarlNX` (Switch):** The Nintendo Switch port and its `.nro` releases. Both share the same `sa_modern` / CarlNX engine code; the Switch paths (`__SWITCH__`) are kept here too, so that changes can move between the two.
+* **`Holymagi/CarlNX-PC-Developer`:** all the source of PC Developer: the engine (`carlnx_dev.exe`, C++98 and C11, built with `-DCARLNX_PC_DEV=ON`), the launcher, the packaging and the documents for modders, and the Windows `.zip` releases.
+* **`Holymagi/CarlNX`:** the Nintendo Switch port and its `.nro` releases. The engine's code is the same in both, with the Switch's paths (`__SWITCH__`) kept here, so that changes can move between them.
 
-### Two-Process Wrapper Model
-1. **Workbench Launcher UI (`CarlNXDevStudio.exe`):**
-   * Validates BYOA PC v1.0 assets, scans `virtual_sd/`, manages launch profiles, and spawns `carlnx_dev.exe` as a child process.
-   * Captures `stdout` / `carlnx.log` in real time. **If a faulty mod crashes the game engine, the launcher stays alive** with the trailing asset log and exit code visible.
-2. **Game Engine (`carlnx_dev.exe`):**
-   * Compiled with **MSYS2 `UCRT64` (GCC + CMake + Ninja)** to stay closely aligned with `devkitA64`.
-   * Renders a clean `1280×720` (Handheld) or `1920×1080` (Docked) viewport using **SDL2 + OpenAL Soft + prebuilt ANGLE (`libEGL.dll` / `libGLESv2.dll` on D3D11)**.
+### Two processes
+1. **The launcher (`CarlNXDevStudio.exe`):**
+   * checks the game's files, lists what's on the virtual SD, keeps the settings and starts `carlnx_dev.exe`;
+   * shows its log as it's written. **When a mod crashes the game, the launcher stays**, with the last lines, the crash report and the exit code.
+2. **The engine (`carlnx_dev.exe`):**
+   * built with **MSYS2 `UCRT64`** (GCC, CMake, Ninja), close to the Switch's `devkitA64`;
+   * draws at `1280×720` (Handheld) or `1920×1080` (Docked) with **SDL2, OpenAL Soft and ANGLE** (`libEGL.dll`, `libGLESv2.dll`, on Direct3D 11).
 
-### Engine Guard Separation
-The engine code separates platform-specific `libnx` hooks from shared CarlNX features ([pc-dev-guards.md](pc-dev-guards.md) has the details):
-* `CARLNX_PLATFORM_SWITCH` (`__SWITCH__`): Title Takeover, `hidGetTouchScreenStates`, HD Rumble, `swkbd`, `__libnx_exception_handler`, SaltyNX shared memory.
-* `CARLNX_FEATURE_COMMON` (Switch + `CARLNX_PC_DEV`): Proportional 16:9 Widescreen, Debug Menu, PS2 Menus (planned), Walkman Mode, Non-Blocking Logger, and `128 MB` Streaming Cap.
+### Guards
+[pc-dev-guards.md](pc-dev-guards.md) has the details.
+* `CARLNX_PLATFORM_SWITCH` (the same as `__SWITCH__`): what needs HorizonOS or libnx, such as applets, the touch panel, HD Rumble, gyro, `swkbd`, the crash screen and SaltyNX. The upscaler too (section 5).
+* `CARLNX_FEATURE_COMMON` (the Switch and PC Developer): widescreen, the Debug Menu, Freecam, the benchmark, Walkman, control layouts, the log, the audio fixes, VSync, the frame limiter and the render queue.
+* `CARLNX_PC_DEV`: the PC's own, in `port/linux/platform/pc_dev/`: the virtual SD, `modloader/`, `cleo/`, the inspector, full screen and the command line.
 
 ---
 
-## 3. Switch Parity Simulation
+## 4. Switch Parity
 
-### `CarlNXVirtualFS` & Case-Sensitivity Audit
-* Maps `sdmc:/switch/CarlNX/...` transparently to `<workspace>/virtual_sd/switch/CarlNX/...` (`user/`, `modloader/`, `cleo/`).
-* Because Windows NTFS is case-insensitive while Switch/HorizonOS paths can fail on case mismatch, `CarlNXVirtualFS` resolves the actual on-disk casing (e.g., via `FindFirstFileW` / `GetFinalPathNameByHandleW`) and emits:
+### Virtual SD & case audit
+* `sdmc:/switch/CarlNX/...` is `<workspace>/virtual_sd/switch/CarlNX/...`: `user/` (saves, settings, log), `modloader/` and `cleo/`. The game's own folder is only read.
+* Windows opens a file whatever the case of its name, and a Switch may not. The audit compares each name with the disk's:
   ```text
   [WARN] [VirtualFS] Case mismatch: requested 'models/Player.txd', disk has 'models/player.txd'
   ```
+  With `--case-strict` a mod's file with a wrong name isn't used.
 
-### Renderer & Memory Constraints
-* **Renderer:** Forced `ES2Shader` path on OpenGL ES 2.0 via **ANGLE (D3D11)** — never permissive desktop OpenGL.
-* **Streaming Pool:** Enforced `128 MB` budget matching Switch constraints, logging warnings when modded `.txd`/`.dff` assets approach or exceed safe limits.
-* **Mod Scope:**
-  * `modloader/`: file-override layer for `.txd`, `.dff`, `.dat`, `.gxt` (without modifying vanilla BYOA files).
-  * `cleo/`: sandbox directory for `.cs` scripts.
+### Renderer
+* The `ES2Shader` path, always on **ANGLE (Direct3D 11)**, never desktop OpenGL.
+* **Dynamic `RenderQueue`:** the queue between the game and the drawing thread starts at 1 MB and grows for a skin that needs more, as on the Switch. The log says so, with the model's name.
 
----
+### Memory
+* **Streaming budget:** `128 MB` as on the Switch, or 50 to 256 MB with `--streaming-mb`. The log warns when it's nearly full or passed, and names the largest mods in it.
 
-## 4. UI/UX Blueprint (MVP Adjustments)
-
-Based on the early workbench concept (`docs/concept-ui.png`), the MVP applies the following technical refinements:
-
-* **Simplified Navigation (4 Core Sidebar Tabs):**
-  1. `Dashboard (Quick Launch)` — BYOA status, active mods summary, Switch profile card, 4 quick toggles, embedded live log console, and `LAUNCH NATIVE` button.
-  2. `Mods & CLEO` — Combined view for toggling `modloader/` packs and inspecting `cleo/` `.cs` scripts.
-  3. `Virtual SD & Profile` — Folder path management, 720p/1080p preset, `128 MB` cap toggle, and controller/touch settings.
-  4. `Live Log` — Full-height log viewer with `[INFO]` / `[WARN]` / `[ERROR]` filtering, search, and copy/export actions.
-* **Removed Redundant Chrome:** Drop the classic top menu bar (`File | Edit | ...`); actions live in the sidebar and top-right utility buttons (`Refresh`, `Open Folder`, `Settings`).
-* **Accurate Technical Labels:**
-  * `Mods & Skins (modloader / cleo)` *(replaces `CarlNX-ASI`)*
-  * `GLES2 (ANGLE / D3D11)` *(replaces `GLES2 (Mesa-GL)`)*
-  * `Streaming Budget: 128 MB` *(replaces `VRAM Cap: 128 MB`)*
-  * Real host GPU + streaming pool metrics in the console *(no synthetic CPU/RAM hardware spoofing)*
-* **Log-Driven Skin & TXD Inspector (MVP):** Enabling the toggle passes `--inspect-txd` to the engine, streaming `.dff`/`.txd` load events, texture dimensions, memory estimates, and oversized-texture warnings directly into the Live Console without needing a separate 3D viewer window.
+### Mods
+* `modloader/`: a folder for each mod, whose files are read in place of the game's: `.txd .dff .dat .gxt .ifp .cfg .ide .ipl`, and whole `.img` archives such as `gta3.img`.
+* `cleo/`: `.cs` scripts, in a runner of PC Developer's own.
+* **TXD and DFF inspector (`--inspect-txd`):** each texture dictionary and model as it's loaded, with texture sizes, vertices, triangles, bones and its largest mesh, and a warning for what may be too much for the Switch.
 
 ---
 
-## 5. CLI Contract (`Launcher -> carlnx_dev.exe`)
+## 5. What the v1.0.0 Engine Brought
 
-The Launcher controls `carlnx_dev.exe` through explicit CLI flags so the engine stays decoupled and testable standalone from a terminal. The full list of current options is in [pc-dev-guards.md](pc-dev-guards.md#command-line-options); the main ones are:
+| Feature | On the PC |
+| :--- | :--- |
+| **Audio in the rain** | Sound effects no longer go silent in the rain. The log has an `[Audio]` line with the sounds and channels in use |
+| **VSync** | A row in the Advanced display page, `VSync` in `settings.ini` |
+| **Frame limiter** | The Switch's new one, which makes up for a late frame by 2 ms at most. 30 or 60 FPS with `--fps-limit`, or the menu's |
+| **Camera and aim sensitivity** | In Joypad Settings, for the gamepad's right stick. The mouse has its own |
+| **Freecam** | A tripod (*Control CJ* mode: the camera stays, CJ walks), zoom and roll, and poses for CJ. It ends by itself before a save is written or the game restarts, so a save never has any of it |
+| **Benchmark** | *Run Benchmark (5 Passes)* in the Debug Menu. Results are added to `virtual_sd/switch/CarlNX/carlnx_benchmark.txt`. They are this PC's, not a Switch's |
+| **Upscaler** | **`SWITCH ONLY`** |
 
-| Flag | Example | Behavior |
+**Why the upscaler is `SWITCH ONLY`:** its shaders (AMD CAS, SGSR, FSR 1.0) need OpenGL ES 3.1, for `textureGather`. The engine's context on ANGLE's Direct3D 11 is OpenGL ES 3.0. So the row is in the Debug Menu, but always off, and the PC's picture has no upscaling filter. A mode in a `settings.ini` from a Switch is ignored and kept.
+
+Also Switch-only: rumble, gyro, and the console's clocks, temperature and battery.
+
+### Borderless full screen
+`Alt+Enter` or `F11` in the game, *Borderless fullscreen* in the launcher, or `--fullscreen`. The game still draws at the profile's size, and that picture is scaled to the desktop. Nothing else changes: not the display's mode, the GL context, or memory use.
+
+---
+
+## 6. The Launcher
+
+Four tabs, with no menu bar:
+1. **Dashboard:** the game's files, active mods and the Switch profile, four quick toggles (*Debug Menu*, *Widescreen 16:9*, *Skin & TXD Inspector*, *Mods & Scripts*), the live log, and `LAUNCH NATIVE`.
+2. **Mods & CLEO:** each `modloader/` folder with its switch, and the scripts.
+3. **Virtual SD & Profile:** folders, 720p or 1080p, FPS, streaming budget, full screen, case audit, the command line, and *Switch parity*, which compares an optional `gta_sa.nro` with the **engine's** version. The `.nro` is never run.
+4. **Live Log:** the whole log, with filters and search, to copy or save.
+
+It names things as they are: *Streaming budget*, not VRAM; the PC's real GPU in the log, not a pretended Switch's. [pc-dev-studio.md](pc-dev-studio.md) has the rest.
+
+---
+
+## 7. Command Line (Launcher → `carlnx_dev.exe`)
+
+The launcher only uses the command line, so the engine can be started and tested without it. The full list is in [pc-dev-guards.md](pc-dev-guards.md#command-line-options).
+
+| Option | Example | What it does |
 | :--- | :--- | :--- |
-| `--game-dir=<path>` | `--game-dir="D:\Games\GTASA_v1.0"` | Path to clean BYOA PC v1.0 game directory |
-| `--virtual-sd=<path>` | `--virtual-sd=".\virtual_sd"` | Root folder mapped to `sdmc:/` |
-| `--profile=<mode>` | `--profile=handheld` / `docked` | Sets target viewport (`1280×720` or `1920×1080`) and touch simulation |
-| `--streaming-mb=<n>` | `--streaming-mb=128` | Enforces Switch streaming pool cap (MB) |
-| `--fps-limit=<n>` | `--fps-limit=60` | Frame limiter (`30` or `60`) |
-| `--fullscreen` | `--fullscreen` | Starts in borderless full screen, the picture scaled to the desktop; `Alt+Enter` or `F11` switches it in the game |
-| `--widescreen=<0\|1>` | `--widescreen=1` | Enables/disables CarlNX proportional 16:9 HUD & menus |
-| `--debug-menu` | `--debug-menu` | Enables CarlNX Debug Menu shortcut on boot |
-| `--inspect-txd` | `--inspect-txd` | Enables verbose `.dff`/`.txd` load & texture-size warnings |
-| `--case-audit` | `--case-audit` | Enables Windows case-sensitivity mismatch warnings in `CarlNXVirtualFS` |
-| `--log-stdout` | `--log-stdout` | Mirrors non-blocking `carlnx.log` lines to `stdout` for the Launcher console |
+| `--game-dir=<path>` | `--game-dir="D:\Games\GTASA_v1.0"` | The clean PC v1.0 game's folder, only read |
+| `--virtual-sd=<path>` | `--virtual-sd=".\virtual_sd"` | The folder that is `sdmc:/` |
+| `--profile=<mode>` | `--profile=handheld` / `docked` | `1280×720` with touch in the menus, or `1920×1080` |
+| `--streaming-mb=<n>` | `--streaming-mb=128` | The streaming budget, 50 to 256 MB |
+| `--fps-limit=<n>` | `--fps-limit=60` | `30` or `60` |
+| `--fullscreen` | `--fullscreen` | Starts in borderless full screen |
+| `--widescreen=<0\|1>` | `--widescreen=1` | Proportional 16:9 HUD and menus |
+| `--debug-menu` | `--debug-menu` | `F10` or `L3 + R3` opens the Debug Menu |
+| `--inspect-txd` | `--inspect-txd` | The TXD and DFF inspector |
+| `--case-audit[=full]` | `--case-audit` | Warns about names in the wrong case |
+| `--case-strict` | `--case-strict` | Doesn't use a mod's file with such a name |
+| `--no-mods` | `--no-mods` | The clean game, without `modloader/` and `cleo/` |
+| `--log-stdout` | `--log-stdout` | The log on stdout too, for the launcher |

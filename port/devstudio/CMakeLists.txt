@@ -1,12 +1,13 @@
-# CarlNXDevStudio.exe, CarlNX PC Developer's launcher (docs/pc-dev-studio.md). Its own program: it shares no code with the
-# game, only carlnx_dev.exe's command line and log lines. port/linux/CMakeLists.txt adds it with -DCARLNX_PC_DEV=ON, so
-# that one build makes both; the folder can move to a repository of its own.
+# CarlNXDevStudio.exe, CarlNX PC Developer's launcher (docs/pc-dev-studio.md). Its own program: it shares carlnx_dev.exe's
+# command line and log lines, and one file of its code, pc_img.cpp, so that both say the same of a .img archive.
+# port/linux/CMakeLists.txt adds it with -DCARLNX_PC_DEV=ON, so that one build makes both; the folder can move to a
+# repository of its own with that file.
 set(CMAKE_CXX_STANDARD 17)  # and no newer one, whose UTF-8 paths have another type
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
 # The parts with no window, which the test has too. Only studio_win32.cpp is Windows'
 add_library(devstudio_core STATIC src/studio_command.cpp src/studio_files.cpp src/studio_log.cpp src/studio_nro.cpp
-            src/studio_scan.cpp src/studio_settings.cpp src/studio_win32.cpp)
+            src/studio_scan.cpp src/studio_settings.cpp src/studio_win32.cpp ../linux/platform/pc_dev/pc_img.cpp)
 target_compile_options(devstudio_core PRIVATE -Wall -Wextra)
 target_compile_definitions(devstudio_core PUBLIC UNICODE _UNICODE)
 target_link_libraries(devstudio_core PUBLIC version shell32)
@@ -37,8 +38,8 @@ target_link_libraries(CarlNXDevStudio PRIVATE devstudio_ui)
 target_link_options(CarlNXDevStudio PRIVATE -municode)  # SDL_main.h's wWinMain
 
 # fake_game.cpp is the game's stand-in, with the engine's own command-line parser
-add_executable(devstudio_fake_game tests/fake_game.cpp ../linux/platform/pc_dev/pc_cli.cpp)
-add_executable(devstudio_core_test tests/core_test.cpp)
+add_executable(devstudio_fake_game tests/fake_game.cpp tests/fake_game.rc ../linux/platform/pc_dev/pc_cli.cpp)
+add_executable(devstudio_core_test tests/core_test.cpp tests/old_game.rc)
 target_link_libraries(devstudio_core_test PRIVATE devstudio_core)
 # the pages drawn off screen and clicked through, by SDL's software renderer
 add_executable(devstudio_ui_test tests/ui_test.cpp)
@@ -55,5 +56,6 @@ add_test(NAME devstudio_ui COMMAND devstudio_ui_test)
 get_filename_component(TOOLCHAIN_BIN ${CMAKE_CXX_COMPILER} DIRECTORY)
 add_custom_target(pc-dev-package
   COMMAND ${CMAKE_COMMAND} -DBUILD=${CMAKE_BINARY_DIR} -DSOURCE=${ROOT} -DTOOLCHAIN=${TOOLCHAIN_BIN}/..
-          -DSTRIP=${CMAKE_STRIP} -DVERSION=${GTASA_NRO_VERSION} -P ${CMAKE_CURRENT_SOURCE_DIR}/package/package.cmake
+          -DSTRIP=${CMAKE_STRIP} -DVERSION=${CARLNX_PC_VERSION} -DENGINE_VERSION=${GTASA_NRO_VERSION}
+          -P ${CMAKE_CURRENT_SOURCE_DIR}/package/package.cmake
   DEPENDS gta_sa CarlNXDevStudio VERBATIM)

@@ -1,11 +1,12 @@
 # CarlNX PC Developer's portable folder and .zip (docs/pc-dev-studio.md):
-#   cmake -DBUILD=<build folder> -DSOURCE=<source tree> -DTOOLCHAIN=<ucrt64> -DSTRIP=<strip> -DVERSION=0.8.1 -P package.cmake
+#   cmake -DBUILD=<build folder> -DSOURCE=<source tree> -DTOOLCHAIN=<ucrt64> -DSTRIP=<strip>
+#         -DVERSION=<PC Developer's> -DENGINE_VERSION=<CarlNX's> -P package.cmake
 #
 # Only what is listed here can be in it. The folder and then the .zip are compared with the list, and a file that isn't on
 # it (a save, a log, settings, an .nro, anything of the game's) stops the packaging: nothing is sorted out or deleted,
 # since somebody may have started the packaged launcher and played in that folder.
 cmake_minimum_required(VERSION 3.21)
-foreach(needed BUILD SOURCE TOOLCHAIN STRIP VERSION)
+foreach(needed BUILD SOURCE TOOLCHAIN STRIP VERSION ENGINE_VERSION)
   if(NOT ${needed})
     message(FATAL_ERROR "package.cmake: -D${needed}= is needed")
   endif()

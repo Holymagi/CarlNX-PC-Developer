@@ -132,6 +132,10 @@ static void MakeFiles()
     Put(sd + "modloader\\.Old Taxi\\taxi.dff", "x");
     Put(sd + "modloader\\Mixed\\menu.asi", "x");
     Put(sd + "modloader\\Mixed\\ped.ifp", "x");
+    // whole archives: one with a file of one sector in it, and one that isn't an archive
+    const std::string one = "VER2" + std::string("\1\0\0\0\1\0\0\0\1\0\0\0", 12) + "bmost.dff";
+    Put(sd + "modloader\\New Peds\\models\\gta3.img", one + std::string(4096 - one.size(), '\0'));
+    Put(sd + "modloader\\Old Clothes\\player.img", std::string(4096, 'x'));
     Put(sd + "cleo\\hello.cs", "x");
     Put(sd + "cleo\\skygfx.asi", "x");
     Put(sd + "user\\GTASAsf1.b", "x");
@@ -187,7 +191,7 @@ static void TestMods(App &app)
     Click("mod Neon Infernus");
     CHECK(IsFolder(Join(folder, "Neon Infernus")));
     Click("mod Old Taxi");
-    CHECK(IsFolder(Join(folder, "Old Taxi")) && app.sd.CountOn() == 4);
+    CHECK(IsFolder(Join(folder, "Old Taxi")) && app.sd.CountOn() == 6);
     Click("mod Old Taxi");
 }
 

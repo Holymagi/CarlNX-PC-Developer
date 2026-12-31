@@ -8,6 +8,8 @@
 #endif
 #include <windows.h>
 #include <shellapi.h>
+#include <fcntl.h>
+#include <io.h>
 
 #include <atomic>
 #include <thread>
@@ -184,8 +186,9 @@ std::string GetExeFolder()
     return FromPath(std::filesystem::path(std::wstring(path.data(), length)).parent_path());
 }
 
-std::string GetFileVersion(const std::string &exe)
+ExeVersions GetExeVersions(const std::string &exe)
 {
+    ExeVersions versions;
     DWORD ignored;
     const std::wstring name = Wide(exe);
     const DWORD size = GetFileVersionInfoSizeW(name.c_str(), &ignored);
@@ -194,11 +197,19 @@ std::string GetFileVersion(const std::string &exe)
     UINT length = 0;
     if (!size || !GetFileVersionInfoW(name.c_str(), 0, size, data.data()) ||
         !VerQueryValueW(data.data(), L"\\", (void **)&fixed, &length) || length < sizeof(*fixed))
-        return "";
-    std::string version = std::to_string(HIWORD(fixed->dwProductVersionMS)) + "." +
-                          std::to_string(LOWORD(fixed->dwProductVersionMS)) + "." +
-                          std::to_string(HIWORD(fixed->dwProductVersionLS));
-    return version;
+        return versions;
+    const std::string product = std::to_string(HIWORD(fixed->dwProductVersionMS)) + "." +
+                                std::to_string(LOWORD(fixed->dwProductVersionMS)) + "." +
+                                std::to_string(HIWORD(fixed->dwProductVersionLS));
+    wchar_t *engine = NULL;
+    // version.rc.in's block: US English, UTF-16
+    if (VerQueryValueW(data.data(), L"\\StringFileInfo\\040904B0\\EngineVersion", (void **)&engine, &length) && length > 1) {
+        versions.pc = product;
+        versions.engine = Utf8(engine);
+    } else {
+        versions.engine = product;
+    }
+    return versions;
 }
 
 bool PathForGame(const std::string &path, const std::string &below, std::string *out, std::string *error)
@@ -233,6 +244,28 @@ bool OpenFolder(const std::string &folder)
 {
     return IsFolder(folder) &&
            (INT_PTR)ShellExecuteW(NULL, L"open", Wide(folder).c_str(), NULL, NULL, SW_SHOWNORMAL) > 32;
+}
+
+FILE *OpenToRead(const std::string &path, std::string *error)
+{
+    const HANDLE handle = CreateFileW(Wide(path).c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+                                      NULL, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
+    if (handle == INVALID_HANDLE_VALUE) {
+        *error = GetLastError() == ERROR_SHARING_VIOLATION ? "another program has it open" : SystemError("it can't be opened");
+        return NULL;
+    }
+    const int descriptor = _open_osfhandle((intptr_t)handle, _O_RDONLY | _O_BINARY);
+    if (descriptor == -1) {
+        CloseHandle(handle);
+        *error = "it can't be opened";
+        return NULL;
+    }
+    FILE *const file = _fdopen(descriptor, "rb");
+    if (!file) {
+        _close(descriptor);
+        *error = "it can't be opened";
+    }
+    return file;
 }
 
 std::string GetSystemFont(const char *file)

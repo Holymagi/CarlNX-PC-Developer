@@ -76,10 +76,17 @@ void Load()
     fclose(file);
 }
 
+#ifdef __SWITCH__
+int gSettingsSaved;  // the shutdown screen's: how the last Save ended, 1 written, -1 not; 0 there was none
+#endif
+
 void Save()
 {
     std::string path = SettingsPath();
     std::string temporary = path + ".new";
+#ifdef __SWITCH__
+    gSettingsSaved = -1;
+#endif
     FILE *file = fopen(temporary.c_str(), "w");
     if (!file)
         return;
@@ -89,17 +96,29 @@ void Save()
         for (Section::const_iterator value = section->second.begin(); value != section->second.end(); ++value)
             fprintf(file, "%s=%s\n", value->first.c_str(), value->second.c_str());
     }
-    fclose(file);
 #ifdef __SWITCH__
+    const bool failed = ferror(file) != 0;
+    if (fclose(file) != 0 || failed) {
+        remove(temporary.c_str());  // a full card: the file that's there stays whole
+        return;
+    }
     // libnx fsdev RenameFile fails if destination already exists ("File at new_path already exists")
     remove(path.c_str());
+#else
+    fclose(file);
 #endif
 #ifdef CARLNX_PC_DEV
-    if (PortPcRename(temporary.c_str(), path.c_str()) != 0)
+    const bool renamed = PortPcRename(temporary.c_str(), path.c_str()) == 0;
 #else
-    if (rename(temporary.c_str(), path.c_str()) != 0)
+    const bool renamed = rename(temporary.c_str(), path.c_str()) == 0;
 #endif
+    if (!renamed) {
         remove(temporary.c_str());
+        return;
+    }
+#ifdef __SWITCH__
+    gSettingsSaved = 1;
+#endif
 }
 
 }  // namespace
@@ -231,8 +250,22 @@ unsigned long long UptimeMs()
     return ms > boot ? ms - boot : 0;
 }
 
+int gSwitchLogRotated;  // the shutdown screen's: 1 carlnx.prev.log is the last session's, -1 it couldn't be, 0 none
+
+// rename() over the file of that name, if there is one: 0 when it's done. Neither the SD card's fsdev nor Windows' CRT
+// replaces a file (EEXIST). Windows itself does, in one step, so the old file isn't gone before the new one is there
+static int ReplaceByRename(const char *from, const char *to)
+{
+#ifdef CARLNX_PC_DEV
+    return PortPcRename(from, to);
+#else
+    remove(to);
+    return rename(from, to);
+#endif
+}
+
 // The last session's log becomes carlnx.prev.log (the name GantonLauncher falls back to), and the older ones move up to
-// carlnx.prev4.log, the oldest kept. fsdev's rename() fails when the target exists: it's removed first
+// carlnx.prev4.log, the oldest kept
 void RotateSwitchLogs(const char *userDir, const char *slash)
 {
     static const char *const names[] = {"carlnx.log", "carlnx.prev.log", "carlnx.prev2.log", "carlnx.prev3.log",
@@ -249,8 +282,9 @@ void RotateSwitchLogs(const char *userDir, const char *slash)
         snprintf(to, sizeof(to), "%s%s%s", userDir, slash, names[i]);
         if (stat(from, &info) != 0)
             continue;
-        remove(to);
-        rename(from, to);
+        const bool moved = ReplaceByRename(from, to) == 0;
+        if (i == 1)
+            gSwitchLogRotated = moved ? 1 : -1;
     }
 }
 
@@ -267,7 +301,11 @@ void OpenSwitchLog()
             snprintf(logPath, sizeof(logPath), "%s%scarlnx.log", userDir, hasSlash ? "" : "/");
             RotateSwitchLogs(userDir, hasSlash ? "" : "/");
             PortSwitchDiagOpen(logPath,
+#ifdef CARLNX_BETA_BUILD
                                "[00:00.000] [INFO] === CarlNX v" GTASA_NRO_VERSION_STR " BETA Diagnostic Log ===\n");
+#else
+                               "[00:00.000] [INFO] === CarlNX v" GTASA_NRO_VERSION_STR " Diagnostic Log ===\n");
+#endif
         }
     }
     pthread_mutex_unlock(&gSwitchLogOpenLock);
@@ -317,9 +355,11 @@ void LogLineV(int level, const char *format, va_list args)
 // the settings a report needs, by name: nothing else in settings.ini is logged
 void LogSettingsAudit()
 {
-    static const char *const names[] = {"Renderer", "FrameLimit", "FXAA", "ControllerLayout", "StickDeadzone",
+    static const char *const names[] = {"Renderer", "FrameLimit", "VSync", "FXAA", "ControllerLayout", "StickDeadzone",
                                         "GyroAim", "GyroSensitivity", "GyroInvertY",
-                                        "Vibration", "ShowFPS", "ShowWatermark", "DbgActionLog", "SaltyNXOverlay",
+                                        "ControllerType", "CameraSensitivity", "AimSensitivity",
+                                        "Vibration", "VibrationStrength", "ShowFPS", "ShowWatermark", "DbgActionLog",
+                                        "DbgUpscaler", "DbgUpscalerMode", "SaltyNXOverlay",
                                         "WalkmanEnabled", "WalkmanStation", "ButtonMapModernFoot",
                                         "ButtonMapModernCar", "ButtonMapPS2Foot", "ButtonMapPS2Car",
                                         "StreamingBudgetMB"};
@@ -423,7 +463,8 @@ extern "C" void PortSwitchLogInit()
     if (!PortSettingsGetInt("GTA:San Andreas", "SaltyNXOverlay", &saltyNXOverlay))
         PortSettingsSetInt("GTA:San Andreas", "SaltyNXOverlay", 0);
 #else
-    PortSwitchLogInfo("[Boot] version=%s platform=windows-x86_64", GTASA_NRO_VERSION_STR);
+    PortSwitchLogInfo("[Boot] pc_version=%s engine_version=%s platform=windows-x86_64", CARLNX_PC_VERSION_STR,
+                      GTASA_NRO_VERSION_STR);
 #endif
     LogSettingsAudit();
 #ifdef CARLNX_PLATFORM_SWITCH
@@ -505,6 +546,126 @@ extern "C" bool PortSwitchLogDue(unsigned count)
     while (count >= 10 && count % 10 == 0)
         count /= 10;
     return count == 1;
+}
+
+static int gReportSaved;  // the shutdown screen's: how the session's last report ended, 1 written, -1 not; 0 none
+static unsigned long long gReportBytes;
+
+// a report the player asked for (the benchmark's), added to the end of a file in the port's own folder, the one above
+// PortUserDirectory's. One short write on the main thread, never while something is measured. 1 when it is written
+extern "C" int PortSwitchAppendReport(const char *name, const char *text)
+{
+    gReportSaved = -1;
+    std::string path = PortUserDirectory();
+    const size_t slash = path.find_last_of("/\\");  // PC's folders have backslashes
+    if (slash != std::string::npos)
+        path.erase(slash);
+    path += "/";
+    path += name;
+    FILE *file = fopen(path.c_str(), "ab");
+    if (!file) {
+        PortSwitchLogWarn("[FS] %s: can't be opened (errno=%d)", name, errno);
+        return 0;
+    }
+    const size_t size = strlen(text);
+    const bool written = fwrite(text, 1, size, file) == size;
+    if (fclose(file) != 0 || !written)
+        return 0;
+    struct stat info;
+    gReportBytes = stat(path.c_str(), &info) == 0 ? (unsigned long long)info.st_size : 0;
+    gReportSaved = 1;
+    return 1;
+}
+
+#ifdef CARLNX_PLATFORM_SWITCH
+// What became of the session's files, for the shutdown screen (switch_pcb.c)
+extern "C" int PortSwitchSettingsSaved(void) { return gSettingsSaved; }
+extern "C" int PortSwitchLogRotated(void) { return gSwitchLogRotated; }
+extern "C" int PortSwitchReportSaved(unsigned long long *outBytes)
+{
+    *outBytes = gReportBytes;
+    return gReportSaved;
+}
+#endif
+
+// The shaders the game has needed so far, by their flags (rq/RQShader.h), one to a line, in the user folder: the next
+// start makes them behind its loading screen (osw_linux.cpp's SwitchPrewarmShaders). A line at the end has their count
+// and hash, so a file cut short or edited is left alone rather than turned into shaders. A new number in the header
+// drops the old files, for when the flags' meaning changes
+static const char kShaderListHeader[] = "CarlNX shaders 1";
+
+static std::string ShaderListPath() { return std::string(PortUserDirectory()) + "/carlnx_shaders.txt"; }
+
+static unsigned HashShaderFlags(unsigned hash, unsigned flags)
+{
+    for (int i = 0; i < 4; i++)
+        hash = (hash ^ (flags >> (8 * i) & 0xff)) * 16777619u;
+    return hash;
+}
+
+static int ReadShaderListFile(const std::string &path, unsigned *out, int max)
+{
+    FILE *file = fopen(path.c_str(), "rb");
+    if (!file)
+        return 0;
+    char line[64];
+    int count = 0;
+    unsigned hash = 2166136261u;
+    bool whole = false;
+    if (fgets(line, sizeof(line), file) && Trim(line) == kShaderListHeader) {
+        while (fgets(line, sizeof(line), file)) {
+            unsigned flags, fileHash;
+            int fileCount;
+            if (sscanf(line, "end %d %x", &fileCount, &fileHash) == 2) {
+                whole = fileCount == count && fileHash == hash;
+                break;
+            }
+            if (count >= max || sscanf(line, "%x", &flags) != 1)
+                break;
+            out[count++] = flags;
+            hash = HashShaderFlags(hash, flags);
+        }
+    }
+    fclose(file);
+    if (!whole)
+        PortSwitchLogWarn("[Shaders] %s isn't whole: not used", path.c_str());
+    return whole ? count : 0;
+}
+
+extern "C" int PortSwitchReadShaderList(unsigned *out, int max)
+{
+    const std::string path = ShaderListPath();
+    const int count = ReadShaderListFile(path, out, max);
+    // the new file, if the last write ended between the old one's removal and its renaming
+    return count > 0 ? count : ReadShaderListFile(path + ".new", out, max);
+}
+
+extern "C" int PortSwitchWriteShaderList(const unsigned *flags, int count)
+{
+    const std::string path = ShaderListPath(), fresh = path + ".new";
+    FILE *file = fopen(fresh.c_str(), "wb");
+    if (!file) {
+        PortSwitchLogWarn("[Shaders] %s can't be written (errno=%d)", fresh.c_str(), errno);
+        return 0;
+    }
+    unsigned hash = 2166136261u;
+    fprintf(file, "%s\n", kShaderListHeader);
+    for (int i = 0; i < count; i++) {
+        fprintf(file, "%08x\n", flags[i]);
+        hash = HashShaderFlags(hash, flags[i]);
+    }
+    fprintf(file, "end %d %08x\n", count, hash);
+    const bool written = !ferror(file);
+    if (fclose(file) != 0 || !written) {
+        PortSwitchLogWarn("[Shaders] %s wasn't written whole", fresh.c_str());
+        remove(fresh.c_str());
+        return 0;
+    }
+    if (ReplaceByRename(fresh.c_str(), path.c_str()) != 0) {
+        PortSwitchLogWarn("[Shaders] %s can't be renamed (errno=%d)", fresh.c_str(), errno);
+        return 0;
+    }
+    return 1;
 }
 
 // CPool::New with no slot left (Templates/Pool.h). `type` is New's signature, which names the pool's class

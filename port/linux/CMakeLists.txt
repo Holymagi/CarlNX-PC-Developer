@@ -200,11 +200,17 @@ elseif(CARLNX_PC_DEV)
   target_compile_definitions(gtasa_port_flags INTERFACE CARLNX_FEATURE_COMMON)
 endif()
 if(DEFINED ENV{DEVKITPRO} OR CARLNX_PC_DEV)
-  set(GTASA_NRO_VERSION "0.8.1" CACHE STRING "CarlNX's version: the label on the screen, carlnx.log, and the Switch's nacp")
+  set(GTASA_NRO_VERSION "1.0.0" CACHE STRING "CarlNX's version: the label on the screen, carlnx.log, and the Switch's nacp")
   target_compile_definitions(gtasa_port_flags INTERFACE "GTASA_NRO_VERSION=\"${GTASA_NRO_VERSION}\""
                              "GTASA_NRO_VERSION_STR=\"${GTASA_NRO_VERSION}\"")
 endif()
-option(CARLNX_BETA_BUILD "Show CarlNX Beta build watermark and FPS counter overlay" ON)
+if(CARLNX_PC_DEV)
+  # PC Developer's own version, which isn't the engine's: a release of one needn't be one of the other. This one is on the
+  # screen, in the programs' properties and in the .zip's name. GTASA_NRO_VERSION is what a gta_sa.nro is compared with
+  set(CARLNX_PC_VERSION "1.0.0" CACHE STRING "CarlNX PC Developer's version (the engine's is GTASA_NRO_VERSION)")
+  target_compile_definitions(gtasa_port_flags INTERFACE "CARLNX_PC_VERSION_STR=\"${CARLNX_PC_VERSION}\"")
+endif()
+option(CARLNX_BETA_BUILD "Show the CarlNX Beta watermark (PC Developer has its own, and the FPS counter stays either way)" ON)
 if(CARLNX_BETA_BUILD)
   target_compile_definitions(gtasa_port_flags INTERFACE CARLNX_BETA_BUILD)
 endif()
@@ -527,7 +533,12 @@ if(GLESV2_FOUND OR METAL_FOUND)
       set(out_dir ${CMAKE_CURRENT_BINARY_DIR}/rq/${name})
       set(outs)
       foreach(source ${${sources}} ${RQ_DIR}/RQBackendTable.cpp)
-        get_filename_component(source_name ${source} NAME_WE)
+        # CMake's name for the object: X.cpp.o, or X.o where the toolchain replaces the extension (devkitA64's)
+        if(CMAKE_CXX_OUTPUT_EXTENSION_REPLACE)
+          get_filename_component(source_name ${source} NAME_WE)
+        else()
+          get_filename_component(source_name ${source} NAME)
+        endif()
         list(APPEND outs ${out_dir}/${source_name}${CMAKE_CXX_OUTPUT_EXTENSION})
       endforeach()
       add_custom_command(OUTPUT ${outs}
@@ -674,10 +685,30 @@ if(DEFINED ENV{DEVKITPRO})
       VERBATIM)
     list(APPEND SWITCH_SPLASH_GENERATED_HDRS "${SWITCH_SPLASH_EAX_HDR}")
   endif()
+  # the Controller Setup screen's two pictures (platform/switch_controller_sprites.cpp)
+  set(SWITCH_CONTROLLER_HDRS "")
+  foreach(controller Handheld Pro)
+    string(TOLOWER ${controller} controller_lower)
+    set(controller_png "${CMAKE_CURRENT_SOURCE_DIR}/assets/controller_setup/switch_${controller_lower}.png")
+    set(controller_hdr "${SWITCH_SPLASH_GEN_DIR}/controller_${controller_lower}_png.h")
+    add_custom_command(OUTPUT "${controller_hdr}"
+      COMMAND ${Python3_EXECUTABLE} "${CMAKE_CURRENT_SOURCE_DIR}/tools/embed_splash.py"
+              "${controller_png}" "${controller_hdr}" kController${controller}Png
+      DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/tools/embed_splash.py" "${controller_png}"
+      COMMENT "Embedding the Controller Setup picture switch_${controller_lower}.png"
+      VERBATIM)
+    list(APPEND SWITCH_CONTROLLER_HDRS "${controller_hdr}")
+  endforeach()
+  # against the port's own libpng and zlib, with their build's options (gtasa_thirdparty), not portlibs'
+  set_property(SOURCE platform/switch_controller_sprites.cpp APPEND PROPERTY INCLUDE_DIRECTORIES
+               ${THIRDPARTY_OUT}/libpng-1.0.12 ${THIRDPARTY_OUT}/zlib-1.1.3)
+  set_property(SOURCE platform/switch_controller_sprites.cpp APPEND PROPERTY COMPILE_DEFINITIONS
+               PNG_USER_MEM_SUPPORTED PNG_NO_STDIO PNG_NO_PROGRESSIVE_READ PNG_NO_WRITE_tIME)
   list(APPEND PLATFORM_SOURCES platform/switch_boot.c platform/switch_diag.c platform/switch_saltynx.c
-       platform/switch_upload_pool.c
+       platform/switch_upload_pool.c platform/switch_pcb.c
        platform/switch_splash_jpeg.cpp
-       ${SWITCH_SPLASH_GENERATED_HDRS})
+       platform/switch_controller_sprites.cpp
+       ${SWITCH_SPLASH_GENERATED_HDRS} ${SWITCH_CONTROLLER_HDRS})
 endif()
 if(CARLNX_PC_DEV)
   # Windows' own Win32 calls and folders in place of the POSIX forms, and the unit on the real <windows.h>, which has none
@@ -687,7 +718,7 @@ if(CARLNX_PC_DEV)
   list(APPEND PLATFORM_SOURCES platform/pc_dev/pc_files.cpp platform/pc_dev/pc_paths.cpp
        platform/pc_dev/pc_vfs.cpp platform/pc_dev/pc_cli.cpp platform/pc_dev/pc_log.cpp platform/pc_dev/pc_video.cpp
        platform/pc_dev/pc_game.cpp platform/pc_dev/pc_text_entry.cpp platform/pc_dev/pc_touch.cpp
-       platform/pc_dev/pc_inspect.cpp platform/pc_dev/pc_mods.cpp
+       platform/pc_dev/pc_inspect.cpp platform/pc_dev/pc_mods.cpp platform/pc_dev/pc_img.cpp platform/pc_dev/pc_switch.cpp
        platform/pc_dev/pc_cleo.cpp platform/pc_dev/pc_cleo_game.cpp)
   add_library(carlnx_pc_win32 OBJECT platform/pc_dev/pc_win32.cpp)
   set(PC_DEV_OBJECTS $<TARGET_OBJECTS:carlnx_pc_win32>)
@@ -748,10 +779,13 @@ add_executable(gta_sa $<TARGET_OBJECTS:gtasa_game> $<TARGET_OBJECTS:gtasa_render
 set_target_properties(gta_sa PROPERTIES LINKER_LANGUAGE CXX)
 if(CARLNX_PC_DEV)
   set_target_properties(gta_sa PROPERTIES OUTPUT_NAME carlnx_dev)
-  # its version, for the launcher and Windows
-  string(REGEX MATCH "^[0-9]+[.][0-9]+[.][0-9]+" PC_VERSION_NUMBERS "${GTASA_NRO_VERSION}")
+  # its versions, for the launcher and Windows
+  string(REGEX MATCH "^[0-9]+[.][0-9]+[.][0-9]+" PC_VERSION_NUMBERS "${CARLNX_PC_VERSION}")
   if(NOT PC_VERSION_NUMBERS)
-    message(FATAL_ERROR "GTASA_NRO_VERSION isn't like 0.8.1: ${GTASA_NRO_VERSION}")
+    message(FATAL_ERROR "CARLNX_PC_VERSION isn't like 1.0.0: ${CARLNX_PC_VERSION}")
+  endif()
+  if(NOT GTASA_NRO_VERSION MATCHES "^[0-9]+[.][0-9]+[.][0-9]+")
+    message(FATAL_ERROR "GTASA_NRO_VERSION isn't like 1.0.0: ${GTASA_NRO_VERSION}")
   endif()
   string(REPLACE "." "," PC_VERSION_NUMBERS "${PC_VERSION_NUMBERS},0")
   enable_language(RC)
@@ -873,25 +907,30 @@ endif()
 if(CARLNX_PC_DEV)
   # platform/pc_dev's file layer with the virtual SD and the case check, and the stand-in <windows.h> against the real
   # kernel32; the command line; the profiles, ANGLE's name and the streaming pool; the cheat box and the mouse as the
-  # touchscreen; the skin and TXD inspector; the modloader folder; the .cs scripts; and the log, in processes that end in every way
+  # touchscreen; the skin and TXD inspector; the modloader folder; its whole archives through the CD stream itself; the
+  # .cs scripts; and the log, in processes that end in every way
   set(PC_DEV_TEST_SOURCES platform/pc_dev/pc_files.cpp platform/pc_dev/pc_paths.cpp platform/pc_dev/pc_vfs.cpp
-      platform/pc_dev/pc_cli.cpp platform/pc_dev/pc_mods.cpp platform/settings.cpp)
+      platform/pc_dev/pc_cli.cpp platform/pc_dev/pc_mods.cpp platform/pc_dev/pc_img.cpp platform/settings.cpp)
   add_executable(pc_dev_files_test tests/pc_dev_files.cpp ${PC_DEV_TEST_SOURCES} $<TARGET_OBJECTS:carlnx_pc_win32>)
   add_executable(pc_dev_cli_test tests/pc_dev_cli.cpp platform/pc_dev/pc_cli.cpp)
   add_executable(pc_dev_play_test tests/pc_dev_play.cpp platform/pc_dev/pc_video.cpp platform/pc_dev/pc_game.cpp
+                 platform/pc_dev/pc_switch.cpp
                  ${PC_DEV_TEST_SOURCES} $<TARGET_OBJECTS:carlnx_pc_win32>)
   add_executable(pc_dev_input_test tests/pc_dev_input.cpp platform/pc_dev/pc_text_entry.cpp
                  platform/pc_dev/pc_touch.cpp platform/pc_dev/pc_cli.cpp)
   target_include_directories(pc_dev_input_test PRIVATE ${ROOT}/src/Game ${ROOT}/src/RenderWare)
   add_executable(pc_dev_inspect_test tests/pc_dev_inspect.cpp platform/pc_dev/pc_inspect.cpp platform/pc_dev/pc_cli.cpp)
   add_executable(pc_dev_mods_test tests/pc_dev_mods.cpp ${PC_DEV_TEST_SOURCES} $<TARGET_OBJECTS:carlnx_pc_win32>)
+  add_executable(pc_dev_archives_test tests/pc_dev_archives.cpp platform/cdstream_linux.cpp ${PC_DEV_TEST_SOURCES}
+                 $<TARGET_OBJECTS:carlnx_pc_win32>)
+  target_include_directories(pc_dev_archives_test PRIVATE ${ROOT}/src/Game ${ROOT}/src/RenderWare)
   add_executable(pc_dev_cleo_test tests/pc_dev_cleo.cpp platform/pc_dev/pc_cleo.cpp ${PC_DEV_TEST_SOURCES}
                  $<TARGET_OBJECTS:carlnx_pc_win32>)
   target_include_directories(pc_dev_cleo_test PRIVATE ${ROOT}/src/Game ${ROOT}/src/RenderWare)
   set_property(SOURCE tests/pc_dev_cleo.cpp PROPERTY COMPILE_OPTIONS ${GAME_CXX_OPTIONS})
   add_executable(pc_dev_log_test tests/pc_dev_log.cpp platform/pc_dev/pc_log.cpp ${PC_DEV_TEST_SOURCES}
                  $<TARGET_OBJECTS:carlnx_pc_win32>)
-  foreach(test pc_dev_files pc_dev_cli pc_dev_play pc_dev_input pc_dev_inspect pc_dev_log pc_dev_mods
+  foreach(test pc_dev_files pc_dev_cli pc_dev_play pc_dev_input pc_dev_inspect pc_dev_log pc_dev_mods pc_dev_archives
                pc_dev_cleo)
     target_link_libraries(${test}_test PRIVATE gtasa_port_flags pthread)
     add_test(NAME ${test} COMMAND ${test}_test)

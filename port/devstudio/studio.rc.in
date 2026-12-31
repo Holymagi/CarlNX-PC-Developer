@@ -13,9 +13,9 @@ BEGIN
     BLOCK "040904B0"
     BEGIN
       VALUE "FileDescription", "CarlNX Dev Studio"
-      VALUE "FileVersion", "@GTASA_NRO_VERSION@"
+      VALUE "FileVersion", "@CARLNX_PC_VERSION@"
       VALUE "ProductName", "CarlNX PC Developer"
-      VALUE "ProductVersion", "@GTASA_NRO_VERSION@"
+      VALUE "ProductVersion", "@CARLNX_PC_VERSION@"
       VALUE "LegalCopyright", "GPL-3.0-or-later"
     END
   END

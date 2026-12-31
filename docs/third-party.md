@@ -103,6 +103,32 @@ libvorbis's is `thirdparty/libvorbis-1.3.7/COPYING`, OpenAL Soft's are `openal-s
 
 `port/devstudio/package/THIRD-PARTY.txt` lists all that's in the package.
 
+## In the Switch build
+
+What the Switch build compiles in or draws besides the libraries of devkitPro's packages. All are compatible with the
+GPL-3.0.
+
+| What | Where | Upstream | Licence |
+|---|---|---|---|
+| dr_mp3 0.7.5: the user tracks' MP3 decoder | `port/linux/audio/dr_mp3.h` | [dr_libs](https://github.com/mackron/dr_libs), by David Reid | public domain or MIT-0 |
+| pl_mpeg: the movies' MPEG-1 decoder | `port/linux/movie/pl_mpeg.h` | [pl_mpeg](https://github.com/phoboslab/pl_mpeg), by Dominic Szablewski | MIT |
+| Kenney's Input Prompts: the button icons | `port/linux/assets/switch_prompts`, and `switch_prompts_atlas.h` made from it | https://kenney.nl/assets/input-prompts | CC0 |
+
+The Controller Setup page's two pictures (`port/linux/assets/controller_setup/switch_handheld.png` and `switch_pro.png`)
+are CarlNX's own, made for it in v0.9.0: not third-party, and under the project's licence, GPL-3.0-or-later.
+
+## Shaders in the Switch build's upscaler
+
+The Debug Menu's upscaler (`port/linux/renderer/glue/upscale_glsl.h`, CarlNX v0.9.1) is written from these sources,
+as GLSL ES 3.10 strings, with only the parts it runs. Each one's copyright notice and licence are in that file, at the
+shader. All are compatible with the GPL-3.0.
+
+| Shader | Upstream | Licence |
+|---|---|---|
+| AMD FidelityFX CAS | `ffx-cas/ffx_cas.h` of [FidelityFX-CAS](https://github.com/GPUOpen-Effects/FidelityFX-CAS) at `9fabcc9a` | MIT |
+| Snapdragon GSR 1 | `sgsr/v1/include/glsl/sgsr1_shader_mobile.frag` of [snapdragon-gsr](https://github.com/SnapdragonGameStudios/snapdragon-gsr) at `d926f074` | BSD-3-Clause |
+| AMD FidelityFX FSR 1.0 | EASU and RCAS of `ffx-fsr/ffx_fsr1.h` of [FidelityFX-FSR](https://github.com/GPUOpen-Effects/FidelityFX-FSR) at `a21ffb8f` | MIT |
+
 ## Fixes from SilentPatch
 
 Some fixes of PC's own bugs come from SilentPatch for GTA San Andreas, by Adrian Zdanowicz (Silent), used with his permission

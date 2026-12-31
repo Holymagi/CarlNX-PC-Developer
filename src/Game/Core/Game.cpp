@@ -391,8 +391,16 @@ void CGame::ReloadIPLs()
 // with three invented dead references (in TidyUpMemory, EmptyGameFunction and DrasticTidyUpMemory) that hold them the
 // rounds the original's Game.obj shows (53c500..53c830, around the std::vector<const CTask *> instances; tpl, #3750
 // 7258887293). PC's bodies have nothing of their own that could hold them.
+#ifdef CARLNX_FEATURE_COMMON
+void CarlNXFreecamEnd(const char *reason, bool restoreCamera);  // CarlNXDebugMenu.cpp
+#endif
+
 void CGame::ShutDownForRestart()
 {
+#ifdef CARLNX_FEATURE_COMMON
+    // while CJ and the animation files are still there
+    CarlNXFreecamEnd("the game restarts", false);
+#endif
     D3DPoolsSetEnabled(0);
 
     CVehicleRecording::ShutDown();

@@ -1,5 +1,8 @@
 #include "studio_scan.h"
 #include "studio_files.h"
+#include "studio_process.h"
+
+#include "../../linux/platform/pc_dev/pc_img.h"
 
 #include <algorithm>
 #include <cstdio>
@@ -11,8 +14,11 @@ namespace studio {
 namespace {
 
 // pc_mods.cpp's
-const char *const kTypes[] = {"txd", "dff", "dat", "gxt", "ifp", "cfg", "ide", "ipl"};
+const char *const kTypes[] = {"txd", "dff", "dat", "gxt", "ifp", "cfg", "ide", "ipl", "img"};
+const char *const kArchives[] = {"gta3.img", "gta_int.img", "cutscene.img", "player.img", "cuts.img", "script.img",
+                                 "carrec.img"};
 const unsigned long long kHeavy = 8ull << 20;
+const size_t kMostNamed = 5;
 
 // the game stops or crashes without these; the clean PC v1.0 has them all
 const char *const kNeeded[] = {
@@ -49,6 +55,47 @@ bool IsModType(const std::string &type)
     return std::find(std::begin(kTypes), std::end(kTypes), type) != std::end(kTypes);
 }
 
+// only the archive's list of files is read, and the file closed at once: this runs each time the window comes to the
+// front, and the archive may be open in an editor
+void AddArchive(const std::string &path, const std::string &shown, const std::string &name, Mod *mod)
+{
+    Archive archive;
+    archive.shown = shown;
+    archive.name = LowerAscii(name);
+    if (std::find(std::begin(kArchives), std::end(kArchives), archive.name) == std::end(kArchives)) {
+        archive.why = archive.name == "anim.img" ? "the game never reads this one" : "the game has no archive of this name";
+    } else if (FILE *const file = OpenToRead(path, &archive.why)) {
+        std::vector<PortPcImgFile> files;
+        PortPcImgRead(file, &files, &archive.why);
+        fclose(file);
+        archive.files = (unsigned)files.size();
+        if (archive.name != "player.img" && archive.name != "cuts.img")  // read one file at a time
+            archive.moved = PortPcImgCountMoved(files);
+        size_t named = 0;
+        for (const PortPcImgFile &inside : files)
+            if (inside.Bytes() > kHeavy && archive.why.empty() && named++ < kMostNamed)
+                mod->heavy.push_back(shown + ": " + inside.name + " (" + DescribeBytes(inside.Bytes()) + ")");
+    }
+    mod->archives.push_back(archive);
+}
+
+// of the mods that are on, the last one with an archive is used
+void MarkReplaced(std::vector<Mod> *mods)
+{
+    std::map<std::string, std::string> winners;  // the archive's name: the mod's
+    for (auto mod = mods->rbegin(); mod != mods->rend(); ++mod) {
+        if (!mod->on)
+            continue;
+        for (auto archive = mod->archives.rbegin(); archive != mod->archives.rend(); ++archive) {
+            if (!archive->why.empty())
+                continue;
+            const auto winner = winners.emplace(archive->name, mod->name);
+            if (!winner.second)
+                archive->why = winner.first->second + " has one too, and the last mod's is used";
+        }
+    }
+}
+
 void AddFiles(const std::string &folder, const std::string &shown, int depth, Mod *mod)
 {
     if (depth > 32)
@@ -70,7 +117,9 @@ void AddFiles(const std::string &folder, const std::string &shown, int depth, Mo
         mod->types[type]++;
         mod->files++;
         mod->bytes += size;
-        if (size > kHeavy)
+        if (type == "img")
+            AddArchive(path, shown + entry.name, entry.name, mod);
+        else if (size > kHeavy)
             mod->heavy.push_back(shown + entry.name + " (" + DescribeBytes(size) + ")");
     }
 }
@@ -140,6 +189,7 @@ SdScan ScanSd(const std::string &virtualSd)
         AddFiles(FromPath(entry.path), "", 0, &mod);
         scan.mods.push_back(mod);
     }
+    MarkReplaced(&scan.mods);
     for (const Entry &entry : List(Join(carlnx, "cleo"))) {
         const std::string type = FileType(entry.name);
         if (entry.folder || (type != "cs" && type != "asi" && type != "cleo"))

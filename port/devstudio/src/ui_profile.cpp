@@ -94,15 +94,15 @@ void Views::Profile()
         Heading("Switch parity (optional)", 15.5f);
         ImGui::SameLine();
         const NroInfo &nro = app.nro;
-        const bool same = nro.good && !app.gameVersion.empty() && PlainVersion(nro.version) == PlainVersion(app.gameVersion);
+        const bool same = nro.good && !app.versions.engine.empty() && PlainVersion(nro.version) == PlainVersion(app.versions.engine);
         Pill(!nro.found ? "not imported" : !nro.good ? "not readable" : same ? "same version" : "other version",
              !nro.found ? kDim : same ? kMint : kAmber);
         ImGui::PushFont(gBody, 13);
         if (nro.good) {
             Fitted(kText, nro.name + " " + nro.version + "   " + DescribeBytes(nro.size), ImGui::GetContentRegionAvail().x);
             Fitted(kDim, "SHA-256 " + nro.sha256, ImGui::GetContentRegionAvail().x - Px(4));
-            if (!same && !app.gameVersion.empty())
-                Wrapped(kAmber, "The PC engine is v" + app.gameVersion + ", so the two may not behave the same.");
+            if (!same && !app.versions.engine.empty())
+                Wrapped(kAmber, "The PC engine is v" + app.versions.engine + ", so the two may not behave the same.");
         } else if (nro.found) {
             Wrapped(kAmber, "gta_sa.nro on the virtual SD: " + nro.error);
         }

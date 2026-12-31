@@ -5,6 +5,7 @@
 #include "../platform/platform.h"
 #include "../platform/pc_dev/pc_mods.h"
 #include "../platform/pc_dev/pc_vfs.h"
+#include "pc_dev_img.h"
 
 #include <io.h>
 #include <stdio.h>
@@ -196,6 +197,104 @@ static void CheckMods(const std::string &mods)
     CHECK(Logged("No mods") && PortPcModsArchiveCount() == 0 && Read("DATA\\HANDLING.CFG") == "game handling");
 }
 
+// the letter of the archive's files the game would open by this name; '?' if it isn't one of ours
+static char Letter(const char *path)
+{
+    const std::string file = PortPcModsFile(ResolvePath(path));
+    FILE *archive = file.empty() ? NULL : fopen(file.c_str(), "rb");
+    char letter = '?';
+    if (archive) {
+        CHECK(fseek(archive, 2048, SEEK_SET) == 0 && fread(&letter, 1, 1, archive) == 1);
+        fclose(archive);
+    }
+    return letter;
+}
+
+// whole archives. The game's gta3.img has infernus.dff and .txd, coach.dff and .txd, and arrow.dff, all of 257 sectors
+static void CheckWholeArchives()
+{
+    const std::string whole = "\\whole";
+    Folder("\\whole");
+    Folder("\\whole\\Alpha");
+    Folder("\\whole\\Alpha\\player.img");  // a folder: its files are single ones
+    Folder("\\whole\\Beta");
+    Folder("\\whole\\Zeta");
+    Folder("\\whole\\Zeta\\Models");
+    Folder("\\whole\\Zz");
+    Folder("\\whole\\.Zzz");
+    Write("\\whole\\Alpha\\gta3.img", MakeImg("infernus.dff:1:a"));
+    Write("\\whole\\Alpha\\player.img\\torso.txd", "single torso");
+    Write("\\whole\\Alpha\\infernus.dff", "single infernus");
+    Write("\\whole\\Alpha\\coach.txd", "single coach");
+    Write("\\whole\\Alpha\\custom.img", MakeImg("x.dff:1:c"));
+    Write("\\whole\\Alpha\\anim.img", MakeImg("x.ifp:1:c"));
+    Write("\\whole\\Beta\\player.img", MakeImg("torso.txd:257:p coach.dff:257:p coach.txd:257:p"));
+    // over 8 MB with one file that is, and one of the game's files left out
+    Write("\\whole\\Zeta\\Models\\gta3.img", MakeImg("INFERNUS.dff:257:z infernus.txd:4097:z "
+                                                     "arrow.dff:257:z map.ipl:1:z fresh.dff:2:z"));
+    Write("\\whole\\Zz\\gta3.img", MakeImg("infernus.dff:9:b").substr(0, 9000));
+    Write("\\whole\\Zz\\player.img", "not an archive");
+    Write("\\whole\\.Zzz\\gta3.img", MakeImg("infernus.dff:1:o"));
+
+    PortPcVfsStart(top + "\\sd", CASE_AUDIT_OFF, false);
+    PortPcVfsSetGameFolder(top + "\\game");
+    logged.clear();
+    PortPcModsLoad(top + whole, ".");
+
+    // the last folder's that is whole and on
+    CHECK(Letter("MODELS\\GTA3.IMG") == 'z' && Letter("models/player.img") == 'p' && Letter("models\\gta_int.img") == '?');
+    CHECK(Logged("[ERROR] [Mods] Zz/gta3.img isn't used: it's cut short or damaged: infernus.dff is past its end. Another mod's "
+                 "gta3.img is read if there is one, else the game's own"));
+    CHECK(Logged("[ERROR] [Mods] Zz/player.img isn't used: it isn't a San Andreas archive (no VER2 at its start)"));
+    CHECK(Logged("[WARN] [Mods] models/gta3.img is in two mods: Zeta/Models/gta3.img is used, not Alpha/gta3.img"));
+    CHECK(Logged("[Mods] .Zzz is off") && !Has(".Zzz/"));
+    CHECK(Logged("[WARN] [Mods] Alpha/custom.img isn't used: the game has no custom.img"));
+    CHECK(Logged("[WARN] [Mods] Alpha/anim.img isn't used: the game never reads anim.img"));
+
+    // how it differs. coach.txd is Alpha's single file, so only coach.dff isn't there
+    CHECK(Logged("[Mods] models/gta3.img <- Zeta/Models/gta3.img (whole archive: 5 files, 1 of another size, 2 new, 1 missing)"));
+    CHECK(Logged("[Mods] models/player.img <- Beta/player.img (whole archive: 3 files, 0 of another size, 0 new, 0 missing)"));
+    CHECK(Logged("[WARN] [Mods] Zeta/Models/gta3.img has 1 of the game's files missing: coach.dff. The game may stop"));
+    CHECK(Logged("Zeta/Models/gta3.img doesn't have the game's .ipl files in the game's order"));
+    CHECK(!Has("Beta/player.img has") && !Has("Beta/player.img doesn't"));
+    CHECK(logged.find("rebuild") == std::string::npos);
+    // 8 MB is a file's in it, not the archive's
+    CHECK(Logged("Zeta/Models/gta3.img has 1 file(s) heavy for the streaming pool (the clean game's largest is 2.5 MB): "
+                 "infernus.txd 8.0 MB\n") && logged.find("heavy") == logged.rfind("heavy"));
+    CHECK(Logged("[Mods] 4 folder(s): 2 whole archive(s), 0 of the game's files and 3 of the archives' replaced, 0 new, 0 file(s)"));
+
+    // single files go over the archives'. coach.txd is the world's, as without the archive that leaves it out, not the
+    // clothes' of the same name
+    CHECK(Archived("infernus.dff") == "0:1" && Archived("torso.txd") == "1:1" && Archived("coach.txd") == "0:1");
+    // and each is known by its place
+    unsigned at = 0;
+    Archived("infernus.dff", &at);
+    CHECK(PortPcModsImage(ResolvePath("MODELS\\GTA3.IMG"), 0) == PortPcModsFile(ResolvePath("MODELS\\GTA3.IMG")));
+    CHECK(PortPcModsImage(ResolvePath("models\\gta_int.img"), 1).empty() && PortPcModsOpenImage(PC_MODS_IMAGE, 2));
+    CHECK(!strcmp(PortPcModsFileAt(5), "Zeta/Models/gta3.img") && PortPcModsFileAt(1u << 24 | 5) == NULL);
+    CHECK(!strcmp(PortPcModsFileAt(2u << 24 | at), "Alpha/infernus.dff"));
+    // the pool's line is of single files: a whole archive's are mostly the game's
+    logged.clear();
+    PortPcModsInPool(5);
+    PortPcModsLogPool();
+    CHECK(logged.empty());
+
+    // the audit goes by the archive's own name. Refused, the mod's before it is used
+    CHECK(rename((top + "\\whole\\Zeta\\Models\\gta3.img").c_str(), (top + "\\whole\\Zeta\\Models\\GTA3.img").c_str()) == 0);
+    for (int strict = 0; strict < 2; strict++) {
+        PortPcVfsStart(top + "\\sd", CASE_AUDIT_ON, strict != 0);
+        PortPcVfsSetGameFolder(top + "\\game");
+        logged.clear();
+        PortPcModsLoad(top + whole, ".");
+        CHECK(Logged("[WARN] [VirtualFS] Case mismatch: requested 'models/gta3.img', disk has "
+                     "'modloader/Zeta/Models/GTA3.img'"));
+        CHECK(Letter("MODELS\\GTA3.IMG") == (strict ? 'a' : 'z') && Letter("models/player.img") == 'p');
+    }
+    // five names at most
+    CHECK(Logged("Alpha/gta3.img has 3 of the game's files missing: infernus.txd, coach.dff, arrow.dff. The game"));
+    PortPcModsLoad(top + "\\nofolder", ".");
+}
+
 // nothing in the game's folder can be made, changed, renamed or deleted
 static void CheckReadOnly()
 {
@@ -290,6 +389,7 @@ int main()
 
     CHECK(chdir((top + "\\game").c_str()) == 0);
     CheckMods(top + "\\sd\\switch\\CarlNX\\modloader");
+    CheckWholeArchives();
     CheckReadOnly();
     PortPcVfsStart(top + "\\sd", CASE_AUDIT_OFF, false);
     CHECK(chdir(start) == 0);

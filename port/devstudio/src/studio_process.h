@@ -1,6 +1,8 @@
 // CarlNX Dev Studio: what only the system can do. studio_win32.cpp is Windows'; another system needs a file like it.
 #pragma once
 
+#include <stdio.h>
+
 #include <functional>
 #include <memory>
 #include <string>
@@ -40,13 +42,21 @@ private:
 };
 
 std::string GetExeFolder();
-// "0.8.1" of the exe's version resource; empty for none
-std::string GetFileVersion(const std::string &exe);
+// carlnx_dev.exe's versions, from its version resource: PC Developer's own, and the CarlNX engine's, the one to compare a
+// gta_sa.nro with. Builds up to v0.8.1 had the engine's only, as their product version: `pc` is empty then
+struct ExeVersions
+{
+    std::string pc, engine;
+};
+ExeVersions GetExeVersions(const std::string &exe);
 // The path as the game can take it: its buffers have 80 characters, and its command line is in the system's code page.
 // The 8.3 form where that helps. False, with why, if there's no such form. `below` is what the game adds to it
 bool PathForGame(const std::string &path, const std::string &below, std::string *out, std::string *error);
 // in Explorer. False if it can't be opened
 bool OpenFolder(const std::string &folder);
+// a file to look into, only for reading. Meanwhile another program can still write, rename and delete it, as an editor
+// that saves it does. NULL, with why, if it can't be opened
+FILE *OpenToRead(const std::string &path, std::string *error);
 std::string GetSystemFont(const char *file);  // its path; empty if the system has no such font
 std::string GetIconPng();  // the largest picture of this exe's icon; empty for none
 

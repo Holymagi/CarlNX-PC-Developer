@@ -78,6 +78,7 @@ int IsInRange10To15(int n) // real name unknown: named from what it does; nothin
 #include "../Core/TimeCycle.h"
 #include "../Collision/ColStore.h"
 #include "../Renderer/Streaming.h"
+#include "../Audio/CarlNXAudioStats.h"
 
 LONG ReadRegistryValue(const char *name, void *data, DWORD *type, DWORD size);
 LONG WriteRegistryString(const char *name, const char *value);
@@ -1835,6 +1836,7 @@ void CHud::DrawBustedWastedMessage()
 
 #ifdef CARLNX_FEATURE_COMMON
 bool CarlNXFreecamHidesHud();  // CarlNXDebugMenu.cpp: Freecam runs with its Hide HUD on
+bool CarlNXBenchmarkIsActive();  // CarlNXBenchmark.cpp: it draws a screen of its own
 #endif
 
 void CHud::Draw()
@@ -1844,7 +1846,7 @@ void CHud::Draw()
         return;
 
 #ifdef CARLNX_FEATURE_COMMON
-    if (CarlNXFreecamHidesHud())
+    if (CarlNXFreecamHidesHud() || CarlNXBenchmarkIsActive())
         return;
 #endif
 
@@ -2136,6 +2138,7 @@ const char *CarlNXTelemetryFpsText();
 bool        CarlNXTelemetryGetMem(double *outFreeMB, double *outUsedMB, double *outTotalMB);
 void        CarlNXDebugMenuDraw();
 void        CarlNXFreecamDrawHint();
+void        CarlNXBenchmarkDraw();
 
 // what the streaming holds in memory, for carlnx.log: CStreaming::ms_memoryUsed (private) is this sum, kept up to date
 // as resources load and go. Only for the line every 10 s: it goes through the whole table
@@ -2195,14 +2198,20 @@ void CHud::DrawAfterFade()
 
     RwRenderStateSet(rwRENDERSTATEVERTEXALPHAENABLE, (void *)FALSE);
 
-#ifdef CARLNX_BETA_BUILD
+// a Stable build (CARLNX_BETA_BUILD off) has no watermark, but the Switch keeps its FPS counter. PC Developer always has
+// its own watermark, with its own version
+#if defined(CARLNX_BETA_BUILD) || defined(CARLNX_FEATURE_COMMON)
     if (!FrontEndMenuManager.m_field5c && !CTimer::m_UserPause)
     {
 #ifdef CARLNX_FEATURE_COMMON
         CarlNXHudEnsurePrefs();
-        // a Freecam picture has neither; the FPS are still counted, for the telemetry line
-        const bool cleanPicture  = CarlNXFreecamHidesHud() && !g_carlNXDebugMenuOpen;
+        // a Freecam picture and the benchmark have neither; the FPS are still counted, for the telemetry line
+        const bool cleanPicture  = (CarlNXFreecamHidesHud() && !g_carlNXDebugMenuOpen) || CarlNXBenchmarkIsActive();
+#if defined(CARLNX_BETA_BUILD) || defined(CARLNX_PC_DEV)
         const bool drawWatermark = CarlNXHudShowWatermark() && !cleanPicture;
+#else
+        const bool drawWatermark = false;
+#endif
         const bool drawFps       = CarlNXHudShowFps() && !cleanPicture;
         if (CarlNXHudShowFps() || g_carlNXDebugMenuOpen)
             CarlNXTelemetryPoll(true);
@@ -2239,10 +2248,12 @@ void CHud::DrawAfterFade()
             if (drawWatermark)
             {
                 CFont::SetColor(CRGBA(255, 255, 255, 255));
-#ifdef GTASA_NRO_VERSION_STR
+#ifdef CARLNX_PC_DEV
+                CFont::PrintString(SCALE_HUD_X(14.0f), SCALE_HUD_Y(10.0f), (char *)"CARLNX PC DEVELOPER " CARLNX_PC_VERSION_STR);
+#elif defined(GTASA_NRO_VERSION_STR)
                 CFont::PrintString(SCALE_HUD_X(14.0f), SCALE_HUD_Y(10.0f), (char *)"CARLNX v" GTASA_NRO_VERSION_STR " ~r~BETA");
 #else
-                CFont::PrintString(SCALE_HUD_X(14.0f), SCALE_HUD_Y(10.0f), (char *)"CARLNX v0.8.1 ~r~BETA");
+                CFont::PrintString(SCALE_HUD_X(14.0f), SCALE_HUD_Y(10.0f), (char *)"CARLNX v1.0.0 ~r~BETA");
 #endif
             }
             if (drawFps)
@@ -2260,9 +2271,6 @@ void CHud::DrawAfterFade()
     // Zero telemetry overhead when both Debug Menu and ShowFPS are off: never poll svcGetInfo / mallinfo
     if (g_carlNXDebugMenuOpen || CarlNXHudShowFps())
     {
-#ifndef CARLNX_BETA_BUILD
-        CarlNXTelemetryPoll(true);
-#endif
         // the window's length is the sum of its frames': a pause, and a frame the console slept or the HOME menu
         // suspended the game in (as long as osw_linux.cpp's SWITCH_SUSPENDED_NS), aren't play and don't count
         const DWORD kSuspendedMs = 10000;
@@ -2336,6 +2344,7 @@ void CHud::DrawAfterFade()
                               "streaming=%.1f/%.1fMB",
                               avgFps, (unsigned)s_worstSpikeMs, radioBuf, usedMB, freeMB, totalMB,
                               CarlNXStreamingUsedMB(), (double)CStreaming::ms_memoryAvailable / (1024.0 * 1024.0));
+                CarlNXLogAudioStats();
 #else
                 // since the line before: what the CD stream read, and the textures that took a deleted one's memory of
                 // all that were made
@@ -2353,6 +2362,7 @@ void CHud::DrawAfterFade()
                               avgFps, (unsigned)s_worstSpikeMs, radioBuf, freeMB, usedMB, totalMB,
                               CarlNXStreamingUsedMB(), (double)CStreaming::ms_memoryAvailable / (1024.0 * 1024.0),
                               (double)(cdBytes - s_cdBytes) / (1024.0 * 1024.0), reused, made);
+                CarlNXLogAudioStats();
                 s_cdBytes = cdBytes;
                 s_texturesReused = texturesReused;
                 s_texturesNew = texturesNew;
@@ -2370,6 +2380,13 @@ void CHud::DrawAfterFade()
         return;
 
 #ifdef CARLNX_FEATURE_COMMON
+    if (CarlNXBenchmarkIsActive())
+    {
+        CFont::RenderFontBuffer();
+        if (!FrontEndMenuManager.m_field5c)
+            CarlNXBenchmarkDraw();
+        return;
+    }
     if (CarlNXFreecamHidesHud())
     {
         CFont::RenderFontBuffer();

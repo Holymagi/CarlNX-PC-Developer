@@ -300,6 +300,16 @@ void CClothesBuilder::LoadCdDirectory()
             pInfo->posn = sector | CStreaming::ms_carlNXModImage << CDSTREAM_IMAGE_SHIFT;
             pInfo->size = (uint16)sectors;
         }
+        else if (strlen(pName) < DIRECTORY_NAME_SIZE)
+        {
+            // a mod's whole player.img that doesn't have it
+            CDirectory::DirectoryInfo info;
+            info.posn = sector | CStreaming::ms_carlNXModImage << CDSTREAM_IMAGE_SHIFT;
+            info.size = (uint16)sectors;
+            info.realSize = 0;
+            strcpy(info.name, pName);
+            gPlayerImageDir.AddItem(info);
+        }
     }
 #endif
 }

@@ -46,7 +46,7 @@ void App::Refresh()
         nro = ReadNro(nroPath);
         m_nroKey = key;
     }
-    gameVersion = GetFileVersion(m_gameExe);
+    versions = GetExeVersions(m_gameExe);
 
     std::string taken;
     gameProblem.clear();

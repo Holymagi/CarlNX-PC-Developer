@@ -58,7 +58,7 @@ public:
     SdScan sd;
     NroInfo nro;
     std::string sdProblem, gameProblem;  // of their paths
-    std::string gameVersion;
+    ExeVersions versions;  // carlnx_dev.exe's
 
     Log log;
     bool ended = false;  // `end` is the last session's

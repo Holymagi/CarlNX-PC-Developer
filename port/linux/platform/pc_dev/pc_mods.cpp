@@ -2,6 +2,7 @@
 // lookups need no lock: the CD stream's thread only reads.
 #include "../platform.h"
 
+#include "pc_img.h"
 #include "pc_mods.h"
 #include "pc_vfs.h"
 
@@ -27,10 +28,28 @@ const unsigned HEAVY = 8 << 20;  // the clean game's largest is 2.5 MB
 const unsigned MOST_NAMED = 5;
 const double MB = 1024.0 * 1024.0;
 
-const char *const kTypes[] = {"txd", "dff", "dat", "gxt", "ifp", "cfg", "ide", "ipl"};
+const char *const kTypes[] = {"txd", "dff", "dat", "gxt", "ifp", "cfg", "ide", "ipl", "img"};
 // the archives the streaming list is made from, then the clothes'
 const char *const kStreamed[] = {"models/gta3.img", "models/gta_int.img", "models/cutscene.img"};
 const char kClothes[] = "models/player.img";
+// every archive the game reads, and how many files it has room for where that is a list of the archive's own
+// (PLAYER_IMG_MAX_ENTRIES, CUTSCENE_DIR_SIZE)
+struct ArchiveRoom
+{
+    const char *path;
+    unsigned room;
+};
+const ArchiveRoom kArchives[] = {
+    {"models/gta3.img", 0}, {"models/gta_int.img", 0}, {"models/cutscene.img", 0}, {"models/player.img", 550},
+    {"anim/cuts.img", 512}, {"data/script/script.img", 0}, {"data/paths/carrec.img", 0},
+};
+const unsigned ARCHIVES = sizeof(kArchives) / sizeof(kArchives[0]);
+// one more is in the game's folder, but nothing reads it: gta3.img has the same animations
+const char kUnread[] = "anim.img";
+// the cutscenes' is read with the C runtime's fseek and the game's int32, which end at 2 GB. The CD stream reads the
+// others with 64-bit offsets
+const char kCutscenes[] = "cuts.img";
+const unsigned long long MOST_CUTSCENES = 0x7fffffff;
 // not the game's, if the game's folder is the card's own
 const char *const kNotGame[] = {"modloader", "cleo", "user"};
 
@@ -40,8 +59,9 @@ struct File
     std::string shown;  // below modloader/, as the disk has it
     std::string name;   // in small letters
     std::string image;  // the archive's name if it's in a folder called that, in small letters
-    unsigned size;
+    unsigned long long size;
     unsigned sector, sectors;
+    std::vector<PortPcImgFile> inside;  // a whole archive's files, only while the mods are loaded
 };
 
 struct Archived
@@ -58,6 +78,7 @@ std::vector<Archived> gArchived;
 Targets gLoose;  // the path below the game's folder, in small letters
 unsigned gModFolders, gOtherFiles;
 int gImage = -1;
+std::map<unsigned, int> gModImages;  // the whole archives of mods, by the CD stream's image number
 std::vector<std::pair<unsigned, const File *> > gInPool;  // by size, while PortPcModsInPool collects them
 
 std::string Lower(std::string text)
@@ -122,6 +143,20 @@ std::vector<Entry> List(const std::string &folder)
     return entries;
 }
 
+// an archive's directory. The file is closed again at once: a mod's may be open in an editor
+bool ReadArchive(const std::string &path, std::vector<PortPcImgFile> *files, std::string *error)
+{
+    FILE *file = fopen(path.c_str(), "rb");
+    if (!file) {
+        *error = std::string("it can't be opened (") + strerror(errno) +
+                 (errno == EACCES ? "; another program may have it)" : ")");
+        return false;
+    }
+    const bool good = PortPcImgRead(file, files, error);
+    fclose(file);
+    return good;
+}
+
 void FindMods(const std::string &folder, const std::string &shown, const std::string &image)
 {
     const std::vector<Entry> entries = List(folder);
@@ -147,7 +182,8 @@ void FindMods(const std::string &folder, const std::string &shown, const std::st
             gOtherFiles++;
             continue;
         }
-        if (entry.size == 0 || entry.size > (unsigned long long)MOST_SECTORS * SECTOR) {
+        const bool archive = Type(entry.name) == "img";
+        if (entry.size == 0 || (!archive && entry.size > (unsigned long long)MOST_SECTORS * SECTOR)) {
             PortSwitchLogWarn("[Mods] %s isn't used: it's %s", below.c_str(), entry.size ? "over 127 MB" : "empty");
             continue;
         }
@@ -156,8 +192,15 @@ void FindMods(const std::string &folder, const std::string &shown, const std::st
         file.shown = below;
         file.name = Lower(entry.name);
         file.image = image;
-        file.size = (unsigned)entry.size;
+        file.size = entry.size;
         file.sector = file.sectors = 0;
+        std::string error;
+        if (archive && !ReadArchive(path, &file.inside, &error)) {
+            // it never gets to MatchArchives, so that another mod's or the game's own is read
+            PortSwitchLogError("[Mods] %s isn't used: %s. Another mod's %s is read if there is one, else the game's own",
+                               below.c_str(), error.c_str(), file.name.c_str());
+            continue;
+        }
         gFiles.push_back(file);
     }
 }
@@ -185,21 +228,23 @@ struct GameIndex
         }
     }
 
-    static void AddArchive(const std::string &path, std::map<std::string, std::string> *to)
+    static void AddNames(const std::vector<PortPcImgFile> &files, std::map<std::string, std::string> *to)
     {
-        FILE *file = fopen(path.c_str(), "rb");
-        if (!file)
-            return;
-        unsigned char head[8], entry[32];
-        if (fread(head, 1, 8, file) == 8 && !memcmp(head, "VER2", 4)) {
-            const unsigned count = head[4] | head[5] << 8 | head[6] << 16 | (unsigned)head[7] << 24;
-            for (unsigned i = 0; i < count && fread(entry, 1, 32, file) == 32; i++) {
-                entry[31] = 0;
-                const std::string name = (const char *)entry + 8;
-                (*to)[Lower(name)] = name;
-            }
-        }
-        fclose(file);
+        for (size_t i = 0; i < files.size(); i++)
+            (*to)[Lower(files[i].name)] = files[i].name;
+    }
+
+    // the names in one of the game's archives, and in the mod's that is read in its place: a single file can be one that
+    // the mod's archive leaves out
+    static void AddArchive(const std::string &gameFolder, const char *archive, std::map<std::string, std::string> *to)
+    {
+        std::vector<PortPcImgFile> own;
+        std::string error;
+        const Targets::const_iterator mod = gLoose.find(archive);
+        ReadArchive(gameFolder + "/" + archive, &own, &error);
+        AddNames(own, to);
+        if (mod != gLoose.end())
+            AddNames(gFiles[mod->second].inside, to);
     }
 };
 
@@ -220,11 +265,132 @@ bool SameCase(const std::string &games, const File &file)
     return own == games || PortPcVfsNote(games, "modloader/" + file.shown);
 }
 
+// the whole archives, before any other file: what is in them is what a single file can replace
+void MatchArchives(const GameIndex &game)
+{
+    for (int i = 0; i < (int)gFiles.size(); i++) {
+        const File &file = gFiles[i];
+        if (Type(file.name) != "img")
+            continue;
+        if (file.name == kUnread) {
+            PortSwitchLogWarn("[Mods] %s isn't used: the game never reads %s. Its animations are in gta3.img",
+                              file.shown.c_str(), kUnread);
+            continue;
+        }
+        std::string games;
+        for (unsigned k = 0; k < ARCHIVES; k++) {
+            const std::map<std::string, std::string>::const_iterator found = game.paths.find(kArchives[k].path);
+            if (LastPart(kArchives[k].path) == file.name && found != game.paths.end())
+                games = found->second;
+        }
+        if (games.empty()) {
+            PortSwitchLogWarn("[Mods] %s isn't used: the game has no %s, and only its own archives can be replaced",
+                              file.shown.c_str(), file.name.c_str());
+            continue;
+        }
+        if (file.name == kCutscenes && file.size > MOST_CUTSCENES) {
+            PortSwitchLogError("[Mods] %s isn't used: it's over 2 GB, the most the game can read of this one",
+                               file.shown.c_str());
+            continue;
+        }
+        // the audit's: with its folders if the mod has them, else the name
+        const std::string own = "/" + file.shown;
+        const bool byPath = own.size() > games.size() &&
+                            Lower(own.substr(own.size() - games.size() - 1)) == "/" + Lower(games);
+        if (SameCase(byPath ? games : LastPart(games), file))
+            Use(&gLoose, Lower(games), i);
+    }
+}
+
+// up to five names, and how many more there are
+std::string SomeNames(const std::vector<std::string> &names)
+{
+    std::string text;
+    for (size_t i = 0; i < names.size() && i < MOST_NAMED; i++)
+        text += (i ? ", " : "") + names[i];
+    if (names.size() > MOST_NAMED) {
+        char more[32];
+        snprintf(more, sizeof(more), " and %u more", (unsigned)(names.size() - MOST_NAMED));
+        text += more;
+    }
+    return text;
+}
+
+// the log's lines for a whole archive in place of the game's: how it differs, and what may go wrong with it. `single` are
+// the mods' single files, which go over it
+void DescribeArchive(const std::string &target, const File &file, const std::string &gameFolder,
+                     const Targets *const *single, unsigned singles)
+{
+    std::vector<PortPcImgFile> games;
+    std::string error;
+    ReadArchive(gameFolder + "/" + target, &games, &error);
+
+    std::map<std::string, unsigned> own;  // the first of a name is the one the game takes
+    std::vector<std::string> ipls, gamesIpls, missing, heavy;
+    for (size_t i = 0; i < file.inside.size(); i++) {
+        const PortPcImgFile &inside = file.inside[i];
+        const std::string name = Lower(inside.name);
+        own.insert(std::make_pair(name, inside.sectors));
+        if (Type(name) == "ipl")
+            ipls.push_back(name);
+        if (inside.Bytes() > HEAVY) {
+            char size[32];
+            snprintf(size, sizeof(size), " %.1f MB", inside.Bytes() / MB);
+            heavy.push_back(inside.name + size);
+        }
+    }
+    unsigned kept = 0, changed = 0;
+    for (size_t i = 0; i < games.size(); i++) {
+        const std::string name = Lower(games[i].name);
+        const std::map<std::string, unsigned>::const_iterator found = own.find(name);
+        if (Type(name) == "ipl")
+            gamesIpls.push_back(name);
+        if (found != own.end()) {
+            kept++;
+            changed += found->second != games[i].sectors;
+            continue;
+        }
+        bool given = false;
+        for (unsigned k = 0; k < singles; k++)
+            given = given || single[k]->count(name) != 0;
+        if (!given)
+            missing.push_back(games[i].name);
+    }
+    const unsigned count = (unsigned)own.size(), added = count > kept ? count - kept : 0;
+    PortSwitchLogInfo("[Mods] %s <- %s (whole archive: %u files, %u of another size, %u new, %u missing)", target.c_str(),
+                      file.shown.c_str(), (unsigned)file.inside.size(), changed, added, (unsigned)missing.size());
+    if (!missing.empty())
+        PortSwitchLogWarn("[Mods] %s has %u of the game's files missing: %s. The game may stop where it needs one",
+                          file.shown.c_str(), (unsigned)missing.size(), SomeNames(missing).c_str());
+    if (ipls != gamesIpls)
+        PortSwitchLogWarn("[Mods] %s doesn't have the game's .ipl files in the game's order: a save made with another "
+                          "%s may load the wrong parts of the map", file.shown.c_str(), file.name.c_str());
+    if (!heavy.empty())
+        PortSwitchLogWarn("[Mods] %s has %u file(s) heavy for the streaming pool (the clean game's largest is 2.5 MB): %s",
+                          file.shown.c_str(), (unsigned)heavy.size(), SomeNames(heavy).c_str());
+    const unsigned moved = PortPcImgCountMoved(file.inside);
+    for (unsigned k = 0; k < ARCHIVES; k++) {
+        if (target != kArchives[k].path)
+            continue;
+        // only an archive of the streaming list's is read more than one file at a time
+        if (moved && !kArchives[k].room)
+            PortSwitchLogWarn("[Mods] %s was changed without a rebuild: %u file(s) aren't where its list's order puts them. "
+                              "It works here, but the Switch's game can read the wrong data: rebuild it in your .img tool",
+                              file.shown.c_str(), moved);
+        if (kArchives[k].room && file.inside.size() > kArchives[k].room)
+            PortSwitchLogError("[Mods] %s has %u files, and the game has room for %u: the ones after %s aren't used",
+                               file.shown.c_str(), (unsigned)file.inside.size(), kArchives[k].room,
+                               file.inside[kArchives[k].room - 1].name.c_str());
+    }
+}
+
 void Match(const GameIndex &game, Targets *streamed, Targets *clothes, Targets *added)
 {
     for (int i = 0; i < (int)gFiles.size(); i++) {
         const File &file = gFiles[i];
         const std::string type = Type(file.name);
+        if (type == "img")
+            continue;  // MatchArchives'
         std::map<std::string, std::string>::const_iterator found;
         bool used = false, refused = false;
 
@@ -282,7 +448,7 @@ void AddArchived(const Targets &targets, int kind, unsigned *sector)
         archived.file = i->second;
         File &file = gFiles[i->second];
         file.sector = *sector;
-        file.sectors = (file.size + SECTOR - 1) / SECTOR;
+        file.sectors = (unsigned)((file.size + SECTOR - 1) / SECTOR);
         *sector += file.sectors;
         gArchived.push_back(archived);
         PortSwitchLogInfo("[Mods] %s (%s) <- %s", i->first.c_str(), how[kind], file.shown.c_str());
@@ -333,37 +499,63 @@ void PortPcModsLoad(const std::string &modFolder, const std::string &gameFolder)
     gFiles.clear();
     gArchived.clear();
     gLoose.clear();
+    gModImages.clear();
     gModFolders = gOtherFiles = 0;
     gImage = -1;
     FindMods(modFolder, "", "");
     if (gFiles.empty()) {
-        PortSwitchLogInfo("[Mods] No mods in modloader");
+        PortSwitchLogInfo("[Mods] No mods to use in modloader");
         return;
     }
 
     GameIndex game;
     Targets streamed, clothes, added;
     game.Add(gameFolder, "");
+    MatchArchives(game);
     for (unsigned i = 0; i < sizeof(kStreamed) / sizeof(kStreamed[0]); i++)
-        GameIndex::AddArchive(gameFolder + "/" + kStreamed[i], &game.streamed);
-    GameIndex::AddArchive(gameFolder + "/" + kClothes, &game.clothes);
+        GameIndex::AddArchive(gameFolder, kStreamed[i], &game.streamed);
+    GameIndex::AddArchive(gameFolder, kClothes, &game.clothes);
     Match(game, &streamed, &clothes, &added);
 
-    for (Targets::const_iterator i = gLoose.begin(); i != gLoose.end(); ++i)
-        PortSwitchLogInfo("[Mods] %s <- %s", i->first.c_str(), gFiles[i->second].shown.c_str());
+    unsigned archives = 0;
+    for (Targets::const_iterator i = gLoose.begin(); i != gLoose.end(); ++i) {
+        const File &file = gFiles[i->second];
+        if (Type(file.name) != "img") {
+            PortSwitchLogInfo("[Mods] %s <- %s", i->first.c_str(), file.shown.c_str());
+            continue;
+        }
+        const Targets *const models[] = {&streamed, &added};
+        const Targets *const clothing[] = {&clothes};
+        const bool isClothes = i->first == kClothes;
+        DescribeArchive(i->first, file, gameFolder, isClothes ? clothing : models, isClothes ? 1 : 2);
+        archives++;
+    }
+    for (size_t i = 0; i < gFiles.size(); i++)
+        std::vector<PortPcImgFile>().swap(gFiles[i].inside);  // megabytes, and not needed any more
     unsigned sector = 0;
     AddArchived(streamed, PC_MOD_REPLACES, &sector);
     AddArchived(clothes, PC_MOD_CLOTHES, &sector);
     AddArchived(added, PC_MOD_NEW, &sector);
-    PortSwitchLogInfo("[Mods] %u folder(s): %u of the game's files and %u of the archives' replaced, %u new, %u file(s) "
-                      "of other types ignored", gModFolders, (unsigned)gLoose.size(),
-                      (unsigned)(streamed.size() + clothes.size()), (unsigned)added.size(), gOtherFiles);
+    PortSwitchLogInfo("[Mods] %u folder(s): %u whole archive(s), %u of the game's files and %u of the archives' replaced, "
+                      "%u new, %u file(s) of other types ignored", gModFolders, archives,
+                      (unsigned)gLoose.size() - archives, (unsigned)(streamed.size() + clothes.size()),
+                      (unsigned)added.size(), gOtherFiles);
 }
 
 std::string PortPcModsFile(const std::string &path)
 {
     const File *file = LooseFile(path);
     return file ? file->path : std::string();
+}
+
+std::string PortPcModsImage(const std::string &path, int image)
+{
+    gModImages.erase((unsigned)image);
+    const File *file = LooseFile(path);
+    if (!file)
+        return "";
+    gModImages[(unsigned)image] = (int)(file - &gFiles[0]);
+    return file->path;
 }
 
 std::vector<std::string> PortPcFilesIn(const std::string &folder)
@@ -399,6 +591,7 @@ extern "C" int PortPcModsOpenImage(const char *name, int image)
     if (!name || strcmp(name, PC_MODS_IMAGE) != 0)
         return 0;
     gImage = image;
+    gModImages.erase((unsigned)image);
     return 1;
 }
 
@@ -436,7 +629,10 @@ extern "C" long long PortPcModsRead(void *buffer, unsigned long long size, long 
 extern "C" const char *PortPcModsFileAt(unsigned place)
 {
     const File *file = ModAt(place);
-    return file ? file->shown.c_str() : NULL;
+    if (file)
+        return file->shown.c_str();
+    const std::map<unsigned, int>::const_iterator archive = gModImages.find(place >> IMAGE_SHIFT);
+    return archive == gModImages.end() ? NULL : gFiles[archive->second].shown.c_str();
 }
 
 extern "C" void PortPcModsInPool(unsigned place)

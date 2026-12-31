@@ -2475,6 +2475,86 @@ void CStreaming::CarlNXAddMods()
     }
     delete[] pMoved;
 }
+
+// Whether the game can take a file of an archive: its stores have fixed sizes, with a few slots more than the clean
+// game's archives use, and a full one's new slot is NULL, or past its end. A whole archive from the modloader folder can
+// have more. One that doesn't fit is a line in the log, and isn't used.
+// The slots some stores must have left are for what is added after the archives: the menu's and the scripts' TXDs, and a
+// cutscene's animations
+extern "C" void PortSwitchLogError(const char *format, ...);
+#define TXD_SLOTS_KEPT 32
+#define ANIM_BLOCKS_KEPT 4
+static bool ArchiveFileFits(const char *pArchive, const char *pName, const char *pType)
+{
+    const char *pWhy = NULL;
+    int32 length = strlen(pName);
+    int32 room = 0;
+    int32 i;
+
+    if (!strnicmp(pType, "TXD", 3) && CTxdStore::FindTxdSlot(pName) == -1)
+    {
+        for (i = 0; i < TXDSTORE_SIZE && room <= TXD_SLOTS_KEPT; i++)
+            room += !CTxdStore::IsValidSlot(i);
+        if (room <= TXD_SLOTS_KEPT)
+            pWhy = "the game has no room for one more TXD";
+    }
+    else if (!strnicmp(pType, "COL", 3) && CColStore::FindColSlot(pName) == -1)
+    {
+        for (i = 0; i < CColStore::GetSize() && room == 0; i++)
+            room += !CColStore::IsValidSlot(i);
+        if (room == 0)
+            pWhy = "the game has no room for one more collision file (255 at most)";
+    }
+    else if (!strnicmp(pType, "IPL", 3) && CIplStore::FindIplSlot(pName) == -1)
+    {
+        for (i = 0; i < CIplStore::GetSize() && room == 0; i++)
+            room += !CIplStore::IsValidSlot(i);
+        if (length >= IPLDEF_NAME_LENGTH)
+            pWhy = "its name is too long (17 characters at most)";
+        else if (room == 0)
+            pWhy = "the game has no room for one more IPL (256 at most)";
+    }
+    else if (!strnicmp(pType, "DAT", 3))
+    {
+        if (length <= 5 || sscanf(pName + 5, "%d", &i) != 1 || i < 0 || i >= RESOURCE_ID_IFP - RESOURCE_ID_DAT)
+            pWhy = "it isn't one of the paths (nodes0.dat to nodes63.dat)";
+    }
+    else if (!strnicmp(pType, "IFP", 3) && CAnimManager::GetAnimationBlockIndex(pName) == -1)
+    {
+        if (length >= ANIM_BLOCK_NAME_LENGTH)
+            pWhy = "its name is too long (15 characters at most)";
+        // they are given out in order, and one that is in use has a name
+        else if (CAnimManager::GetAnimationBlock(NUM_ANIM_BLOCKS - ANIM_BLOCKS_KEPT)->m_name[0] != '\0')
+            pWhy = "the game has no room for one more animation file";
+    }
+    else if (!strnicmp(pType, "RRR", 3))
+    {
+        if (CVehicleRecording::NumPlayBackFiles >= MAX_RECORDINGS)
+            pWhy = "the game has no room for one more vehicle recording (475 at most)";
+    }
+    else if (!strnicmp(pType, "SCM", 3))
+    {
+        if (length >= STREAMED_SCRIPT_NAME_LENGTH)
+            pWhy = "its name is too long (19 characters at most)";
+        else if (CTheScripts::StreamedScripts.GetStreamedScriptFilename(NUM_STREAMED_SCRIPTS - 1)[0] != '\0')
+            pWhy = "the game has no room for one more script (82 at most)";
+    }
+    if (pWhy)
+        PortSwitchLogError("[Streaming] %s.%s of %s isn't used: %s", pName, pType, pArchive, pWhy);
+    return pWhy == NULL;
+}
+
+// Whether a file begins where the one before it in the list ends. RequestModelStream reads such files together, and takes
+// each to begin where the last ended. It's so in all of the clean game's archives, but not in one that a tool changed
+// without rebuilding it: there the second file's data was another's
+static bool IsNextOnCd(int32 prev, int32 index)
+{
+    uint32 prevPosn, prevSize, posn, size;
+
+    CStreaming::ms_aInfoForModel[prev].GetCdPosnAndSize(prevPosn, prevSize);
+    CStreaming::ms_aInfoForModel[index].GetCdPosnAndSize(posn, size);
+    return posn == prevPosn + prevSize;
+}
 #endif
 
 // Android's, with PC's reads, and the unused `isValid` Android declares put to use: the unknown extension's arm clears
@@ -2521,6 +2601,13 @@ void CStreaming::LoadCdDirectory(const char *pDirName, int32 imgIndex)
 
             *pDot = '\0';
             isValid = true;
+#ifdef CARLNX_PC_DEV
+            if (!ArchiveFileFits(pDirName, info.name, pDot + 1))
+            {
+                prevModel = -1;
+                continue;
+            }
+#endif
 
             if (!strnicmp(pDot + 1, "DFF", 3))
             {
@@ -2528,6 +2615,10 @@ void CStreaming::LoadCdDirectory(const char *pDirName, int32 imgIndex)
                 {
                     info.posn |= imgIndex << 24;  // the image's index in the position's top byte
                     ms_pExtraObjectsDir->AddItem(info);
+#ifdef CARLNX_PC_DEV
+                    if (ms_pExtraObjectsDir->FindItem(info.name) == NULL)
+                        PortSwitchLogError("[Streaming] %s.dff of %s isn't used: the game has no room for one more model without an ID", info.name, pDirName);
+#endif
                     prevModel = -1;
                     continue;
                 }
@@ -2586,6 +2677,10 @@ void CStreaming::LoadCdDirectory(const char *pDirName, int32 imgIndex)
                     info.size = info.realSize;
                 ms_aInfoForModel[index].SetCdPosnAndSize(info.posn, info.size);
                 ms_aInfoForModel[index].ClearFlags();
+#ifdef CARLNX_PC_DEV
+                if (prevModel != -1 && !IsNextOnCd(prevModel, index))
+                    prevModel = -1;
+#endif
                 if (prevModel != -1)
                     ms_aInfoForModel[prevModel].SetNextModelOnCd(index);
                 prevModel = index;

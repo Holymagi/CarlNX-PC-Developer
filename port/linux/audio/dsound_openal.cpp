@@ -1357,11 +1357,14 @@ class Device : public IDirectSound8
     ALCdevice *device;
     ALCcontext *context;
     bool eax;  // this device has EAX on EFX (the game's, not the movies')
-    ALCint attributes[10];  // the context's, for a reopen
+    ALCint attributes[16];  // the context's, for a reopen
     // the watcher (Watch): a lost device's buffers played on silently and the device reopened
     WatchThread watcher;
     bool watching;
     volatile LONG quit;
+#ifdef CARLNX_PC_DEV
+    LPALCRENDERSAMPLESSOFT RenderSilently;  // set when there's no output: Watch runs the mixer (OpenSilent)
+#endif
     ReopenDeviceFunction ReopenDevice;
     ResetDeviceFunction ResetDevice;
     LPALCGETINTEGER64VSOFT GetInteger64;
@@ -1420,6 +1423,9 @@ class Device : public IDirectSound8
     {
         unsigned char *scratch = (unsigned char *)malloc(SCRATCH_BYTES);
         bool lost = false, resuming = false;
+#ifdef CARLNX_PC_DEV
+        double owed = 0.0;  // the part of a sample the silent mixer hasn't run yet
+#endif
         double last = Seconds(), lastTry = 0.0, lostAt = 0.0, reopenedAt = 0.0;
         ALCint64SOFT clockAtReopen = -1;
         while (!__atomic_add_fetch(&quit, 0, __ATOMIC_ACQ_REL)) {
@@ -1427,6 +1433,17 @@ class Device : public IDirectSound8
             double now = Seconds();
             double elapsed = now - last;
             last = now;
+#ifdef CARLNX_PC_DEV
+            if (RenderSilently) {
+                owed += (elapsed < 1.0 ? elapsed : 1.0) * 48000.0;
+                while (owed >= 1.0) {
+                    ALCsizei samples = owed < SCRATCH_BYTES / 4 ? (ALCsizei)owed : SCRATCH_BYTES / 4;
+                    RenderSilently(device, scratch, samples);
+                    owed -= samples;
+                }
+                continue;
+            }
+#endif
             if (DeviceLost(device)) {
                 if (!lost) {
                     fprintf(stderr, "gta_sa: the audio device is gone: the sound goes on silently until there is "
@@ -1466,6 +1483,9 @@ public:
     Device()
         : refs(1), device(NULL), context(NULL), eax(false), watching(false), quit(0), ReopenDevice(NULL),
           ResetDevice(NULL), GetInteger64(NULL)
+#ifdef CARLNX_PC_DEV
+          , RenderSilently(NULL)
+#endif
     {
     }
     ~Device()
@@ -1489,6 +1509,27 @@ public:
             alcCloseDevice(device);
     }
 
+#ifdef CARLNX_PC_DEV
+    // A PC with no output at all (no sound card, a remote desktop, Windows' audio service off) fails alcOpenDevice.
+    // PC v1.0's game has no audio without a device, and faults at the menu's first sound (AddAudioEvent reads
+    // m_pAudioEventVolumes, NULL). A mod is tested here without sound too: OpenAL Soft's loopback device mixes into
+    // memory, Watch runs it at its rate, and the sounds play and end as if heard. An output plugged in later is used
+    // from the next start: a loopback device can't be reopened on one
+    bool OpenSilent()
+    {
+        if (!alcIsExtensionPresent(NULL, "ALC_SOFT_loopback"))
+            return false;
+        LPALCLOOPBACKOPENDEVICESOFT openLoopback =
+            (LPALCLOOPBACKOPENDEVICESOFT)alcGetProcAddress(NULL, "alcLoopbackOpenDeviceSOFT");
+        LPALCRENDERSAMPLESSOFT render = (LPALCRENDERSAMPLESSOFT)alcGetProcAddress(NULL, "alcRenderSamplesSOFT");
+        if (!openLoopback || !render || !(device = openLoopback(NULL)))
+            return false;
+        RenderSilently = render;
+        PortSwitchLog("[OpenAL] WARN: this PC has no audio output: the game goes on without sound");
+        return true;
+    }
+#endif
+
     bool Open(bool withEax)
     {
         traceAudio = getenv("GTASA_PORT_TRACE") != NULL;
@@ -1497,6 +1538,9 @@ public:
         SwitchPrepareAlsoftConfig();
 #endif
         device = alcOpenDevice(NULL);
+#ifdef CARLNX_PC_DEV
+        const bool silent = !device && OpenSilent();
+#endif
         if (!device) {
             fprintf(stderr, "gta_sa: no OpenAL device: no sound\n");
 #ifdef CARLNX_FEATURE_COMMON
@@ -1511,6 +1555,14 @@ public:
         attributes[n++] = 48000;
         attributes[n++] = ALC_HRTF_SOFT;
         attributes[n++] = ALC_FALSE;
+#ifdef CARLNX_PC_DEV
+        if (silent) {
+            attributes[n++] = ALC_FORMAT_CHANNELS_SOFT;
+            attributes[n++] = ALC_STEREO_SOFT;
+            attributes[n++] = ALC_FORMAT_TYPE_SOFT;
+            attributes[n++] = ALC_SHORT_SOFT;
+        }
+#endif
         if (alcIsExtensionPresent(device, "ALC_SOFT_output_mode")) {
             attributes[n++] = ALC_OUTPUT_MODE_SOFT;
             attributes[n++] = ALC_STEREO_BASIC_SOFT;

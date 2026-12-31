@@ -1,5 +1,6 @@
 CarlNX PC Developer v@VERSION@ (Windows 10 or 11, 64-bit)
 =================================================
+With the CarlNX v@ENGINE_VERSION@ engine, the Nintendo Switch release's.
 
 Tests GTA: San Andreas mods natively on the PC, with the limits of CarlNX on the Nintendo Switch: its screen modes,
 128 MB streaming budget, GLES2 renderer and file-name case. No Switch, emulator or prod.keys.
@@ -8,12 +9,28 @@ You need your own clean copy of GTA: San Andreas for PC, v1.0. Nothing of the ga
 
 1. Unzip it to a folder you can write in, with a short path (not Program Files).
 2. Start CarlNXDevStudio.exe, and choose your game's folder. It is only read, never changed.
-3. Put mods in virtual_sd\switch\CarlNX: a folder for each in modloader (.txd .dff .ifp .dat .gxt ...), scripts (.cs) in
-   cleo. Saves, settings and carlnx.log are in user. .asi plugins are 32-bit x86 code and don't work.
+3. Put mods in virtual_sd\switch\CarlNX: a folder for each in modloader (.txd .dff .dat .gxt .ifp .cfg .ide .ipl,
+   whole .img archives too, such as gta3.img), scripts (.cs) in cleo. Saves, settings and carlnx.log are in user.
+   .asi plugins are 32-bit x86 code and don't work.
 4. Press LAUNCH NATIVE.
+
+In the game:
+  Alt+Enter or F11    borderless full screen
+  F10 or L3 + R3      the Debug Menu, if it's on in the launcher: Freecam (tripod, zoom, poses), the benchmark, and more
+  VSync is in the display's Advanced page, the gamepad's camera and aim sensitivity in Joypad Settings.
+
+The benchmark adds its results to virtual_sd\switch\CarlNX\carlnx_benchmark.txt. They are this PC's, not a Switch's.
+The upscaler is SWITCH ONLY: its shaders need OpenGL ES 3.1, and the PC's renderer has 3.0. Rumble and gyro are the
+Switch's too.
+
+For a skin, turn on "Skin & TXD Inspector" in the launcher: the log then has its vertices, triangles, bones and texture
+sizes, with a warning for what may be too much for the Switch.
 
 The folder is portable: the launcher's settings are in CarlNXDevStudio.ini next to it. carlnx_dev.exe also starts
 without the launcher, with the command line that the Virtual SD & Profile tab shows.
+
+A gta_sa.nro is optional, and never run: the launcher compares its version with the CarlNX engine's, not with PC
+Developer's own.
 
 Windows may warn about an unknown publisher, because the programs aren't signed.
 

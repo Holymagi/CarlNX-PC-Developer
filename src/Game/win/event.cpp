@@ -12,7 +12,7 @@
 #include "../Vehicles/handlingMgr.h"
 #include "../FrontEnd/Frontend.h"
 #ifdef CARLNX_FEATURE_COMMON
-#include "../FrontEnd/MenuSystem.h"
+#include "../FrontEnd/menusystem.h"
 #endif
 
 // Android's (event.cpp:6); nothing on PC reads it

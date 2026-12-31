@@ -17,6 +17,7 @@ makes both. No game file is needed to build, only to play.
    ```sh
    git clone https://github.com/Holymagi/CarlNX-PC-Developer.git
    cd CarlNX-PC-Developer/port/linux
+   unset DEVKITPRO
    cmake --preset pc-dev
    cmake --build --preset pc-dev
    ```
@@ -29,7 +30,19 @@ Both programs and the DLLs they load are then in `build/pc-dev/`. Start `CarlNXD
 
 The other options are in [pc-dev-guards.md](pc-dev-guards.md#command-line-options).
 
-If devkitPro is installed too, its `DEVKITPRO` variable doesn't matter: the `pc-dev` preset ignores it.
+`unset DEVKITPRO` is for a PC that has devkitPro too, whose installer sets that variable for all of Windows: without the
+`pc-dev` preset it would make this the Switch's build. On other PCs it does nothing.
+
+## Versions
+
+`port/linux/CMakePresets.json` has two, and a release changes only the one that moved:
+
+| | Now | Where it is |
+|---|---|---|
+| `CARLNX_PC_VERSION` | `1.0.0` | PC Developer's: the watermark, both programs' properties, the `.zip`'s name |
+| `GTASA_NRO_VERSION` | `1.0.0` | the CarlNX engine's: the log and `EngineVersion` in `carlnx_dev.exe`, which the launcher compares with a `gta_sa.nro` |
+
+`CARLNX_BETA_BUILD` is `OFF`: the `BETA` watermark is the Switch's.
 
 ## Tests
 
@@ -49,17 +62,17 @@ makes `build/pc-dev/package/CarlNX-PC-Developer-v<version>-win64.zip`. The `lice
 MSYS2's packages, `port/devstudio/package/` and `thirdparty/`; the list is in
 [THIRD-PARTY.txt](../port/devstudio/package/THIRD-PARTY.txt). See [pc-dev-studio.md](pc-dev-studio.md#the-package).
 
-The v0.8.1 package was built with GCC 16.2.0, SDL3 3.4.22, sdl2-compat 2.32.76, ANGLE 2.1.r25748, OpenAL Soft 1.25.2,
+PC Developer 1.0.0 is built with GCC 16.2.0, SDL3 3.4.22, sdl2-compat 2.32.76, ANGLE 2.1.r25748, OpenAL Soft 1.25.2,
 libvorbis 1.3.7, libogg 1.3.6 and zlib 1.4. A newer MSYS2 may add a DLL, and the packaging then stops until it's on
 `package.cmake`'s list with its licence.
 
 ## Linux and macOS
 
 `-DCARLNX_PC_DEV=ON` is Windows only for now, and so is the launcher (`studio_win32.cpp` is its one file with Windows
-calls). Bringing both to Linux and macOS is planned for v0.3.0, and help is welcome. The engine's own Linux and macOS
+calls). Bringing both to Linux and macOS is planned for after 1.0.0, and help is welcome. The engine's own Linux and macOS
 ports, without PC Developer's features, are in the same `port/linux/CMakeLists.txt`: [linux-port.md](linux-port.md) and
-[macos-port.md](macos-port.md) are upstream sa_modern's documents about them. They mention parts of sa_modern that aren't
-here, such as its Visual Studio projects.
+[macos-port.md](macos-port.md) are upstream sa_modern's documents about them, and may mention parts of it that aren't
+here.
 
 ## Where things are
 
@@ -72,8 +85,8 @@ here, such as its Visual Studio projects.
 | `thirdparty/` | the libraries compiled in ([third-party.md](third-party.md)) |
 | `tools/` | what the build runs, and small tools for working on the code |
 
-The Switch's `.nro` is built from [Holymagi/CarlNX](https://github.com/Holymagi/CarlNX), not from here: its icon and
-splash pictures were left out. `#ifdef __SWITCH__` code is the same as there, so please keep it working.
+The Switch's `.nro` is built from [Holymagi/CarlNX](https://github.com/Holymagi/CarlNX), not from here.
+`#ifdef __SWITCH__` code is the same as there, so please keep it working.
 
 ## Before a pull request
 

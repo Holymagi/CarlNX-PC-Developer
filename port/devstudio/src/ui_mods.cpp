@@ -49,6 +49,16 @@ void Views::Mods()
             ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(Px(9), Px(2)));
             ImGui::PushFont(gBody, 13);
             Fitted(mod.on ? kDim : kFaint, DescribeTypes(mod) + "   " + DescribeBytes(mod.bytes), width - Px(60));
+            for (const Archive &archive : mod.archives) {
+                if (archive.why.empty())
+                    Fitted(mod.on ? kDim : kFaint, archive.shown + ": whole archive, " + std::to_string(archive.files) +
+                           (archive.files == 1 ? " file" : " files"), width - Px(60));
+                else
+                    Fitted(kAmber, archive.shown + " isn't used: " + archive.why, width - Px(60));
+                if (archive.why.empty() && archive.moved)
+                    Fitted(kAmber, archive.shown + " needs a rebuild: the Switch can read the wrong data for " +
+                           std::to_string(archive.moved) + (archive.moved == 1 ? " file" : " files"), width - Px(60));
+            }
             for (const std::string &heavy : mod.heavy)
                 Fitted(kAmber, "Heavy for the streaming pool: " + heavy, width - Px(60));
             if (mod.asi)

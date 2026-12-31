@@ -22,6 +22,16 @@ struct GameCheck
 
 GameCheck CheckGame(const std::string &gameDir);
 
+// a whole archive in a mod, read in place of the game's of that name
+struct Archive
+{
+    std::string shown;  // below the mod's folder
+    std::string name;   // "gta3.img"
+    unsigned files = 0;
+    unsigned moved = 0;  // files that aren't where the list's order puts them: it needs a rebuild for the Switch
+    std::string why;     // why it isn't used; empty if it is
+};
+
 // A mod as the engine takes it (docs/pc-dev-guards.md): a folder in modloader, off if its name starts with a dot
 struct Mod
 {
@@ -31,7 +41,8 @@ struct Mod
     std::map<std::string, unsigned> types;  // "txd": 3; only the types the engine reads
     unsigned files = 0, others = 0, asi = 0, scripts = 0;
     unsigned long long bytes = 0;
-    std::vector<std::string> heavy;  // over 8 MB
+    std::vector<std::string> heavy;  // over 8 MB: not a whole archive, but the files in it
+    std::vector<Archive> archives;
 };
 
 struct Script

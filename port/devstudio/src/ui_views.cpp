@@ -91,7 +91,13 @@ void Views::Header()
     Heading("CarlNX PC Developer", 19);
     ImGui::SameLine(0, Px(12));
     ImGui::SetCursorPosY(Px(20));
-    Pill(app.gameVersion.empty() ? "no engine" : ("engine v" + app.gameVersion).c_str(), app.gameVersion.empty() ? kAmber : kDim);
+    if (!app.versions.pc.empty()) {
+        Pill(("v" + app.versions.pc).c_str(), kMint);
+        ImGui::SameLine(0, Px(8));
+        ImGui::SetCursorPosY(Px(20));
+    }
+    const std::string &engine = app.versions.engine;
+    Pill(engine.empty() ? "no engine" : ("CarlNX engine v" + engine).c_str(), engine.empty() ? kAmber : kDim);
     ImDrawList *const draw = ImGui::GetWindowDrawList();
     draw->AddLine(ImVec2(0, Px(60)), ImVec2(ImGui::GetWindowWidth(), Px(60)), kLine);
 }

@@ -5,8 +5,8 @@ with `-DCARLNX_PC_DEV=ON` makes both, in the build folder.
 
 ## Two programs
 
-The launcher shares no code with the game. It needs three things of `carlnx_dev.exe`, and a new engine that keeps them
-works with an old launcher:
+The launcher shares one file of code with the game, `pc_img.cpp` (a `.img` archive's list of files). It needs three things
+of `carlnx_dev.exe`, and a new engine that keeps them works with an old launcher:
 
 - the command line ([pc-dev-guards.md](pc-dev-guards.md#command-line-options)). Options a launcher doesn't know go in its
   *Extra options* field, and are given to the game as they are;
@@ -14,8 +14,9 @@ works with an old launcher:
   *Other*;
 - the exit code: 0 is a normal end, 1 a start that failed, 2 an option it doesn't take, anything else a crash.
 
-The engine's version is in its version resource (`platform/pc_dev/version.rc.in`, from `GTASA_NRO_VERSION`), so the
-launcher shows it without starting the game.
+Two versions are in its version resource (`platform/pc_dev/version.rc.in`), so the launcher shows them without starting
+the game: PC Developer's own (`ProductVersion`, from `CARLNX_PC_VERSION`) and the CarlNX engine's (`EngineVersion`, from
+`GTASA_NRO_VERSION`). An engine up to v0.8.1 has one number only, which is then the engine's.
 
 ## Files
 
@@ -44,7 +45,8 @@ Fonts are Windows' own (Segoe UI, Segoe MDL2 Assets, Cascadia Mono or Consolas),
   symbols; the build's has: `addr2line -f -C -e build/pc-dev/carlnx_dev.exe 0x14000887a` with the report's *image*
   address, of the same build.
 - **`gta_sa.nro`** is optional. *Import from file* copies the Switch's to the virtual SD and shows its version and SHA-256
-  next to the engine's version. Only its headers are read. Nothing needs it, and it isn't in the package.
+  next to the CarlNX engine's version, not PC Developer's. Only its headers are read. Nothing needs it, and it isn't in
+  the package.
 - **Paths:** the game's own buffers have 80 characters, so for a longer path the launcher gives it the short (8.3) form.
   Where Windows has none, it says so.
 
@@ -62,7 +64,7 @@ the game, which gets that variable through the launcher.
 
     cmake --build --preset pc-dev --target pc-dev-package
 
-makes `build/pc-dev/package/CarlNX-PC-Developer/` and `CarlNX-PC-Developer-v<version>-win64.zip`: both programs without
+makes `build/pc-dev/package/CarlNX-PC-Developer/` and `CarlNX-PC-Developer-v<CARLNX_PC_VERSION>-win64.zip`: both programs without
 symbols, the DLLs, the licences, a short README and an empty virtual SD.
 
 `package/package.cmake` has the list of all that can be in it. It compares the folder before and after, and then the

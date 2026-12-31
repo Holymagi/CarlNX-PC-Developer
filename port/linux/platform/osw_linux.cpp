@@ -47,6 +47,7 @@
 #include "Core/Pad.h"
 #include "Core/Main.h"
 #include "FrontEnd/Frontend.h"
+#include "FrontEnd/CarlNXBenchmark.h"
 #include "FrontEnd/loadingscreen.h"
 #include "RwStuff/MemoryMgr.h"
 #include "RwStuff/setup.h"
@@ -283,8 +284,19 @@ static void WaitForFrameLimit()
     }
     unsigned long long period = 1000000000ull / limit;
     unsigned long long now = PortNanoseconds();
+#ifdef CARLNX_FEATURE_COMMON
+    // CarlNX v0.9.1: a late frame shortens the next one by 2 ms at most. Made up for in full, a frame 11 ms late at 30
+    // fps left the next one 22 ms (45 fps, a jump the eye sees). Not made up for at all, a millisecond now and then
+    // would add up and keep a game that can run at 60 fps under it
+    const unsigned long long grace = 2000000ull;
+    if (next == 0)
+        next = now;
+    else if ((long long)(now - next) > (long long)grace)
+        next = now - grace;
+#else
     if (next == 0 || (long long)(now - next) > (long long)period)
         next = now;
+#endif
     for (;;) {
         now = PortNanoseconds();
         long long left = (long long)(next - now);
@@ -295,6 +307,10 @@ static void WaitForFrameLimit()
     }
     next += period;
 }
+
+#ifdef CARLNX_FEATURE_COMMON
+bool8 GetVSyncSetting();  // Frontend_PC.cpp's: the Advanced page's VSYNC
+#endif
 
 // osw.cpp's PlayFlipFlags: the flip outside the loading screens, which never tears. PC's frame limiter had its vsync
 // from the flip (rwRASTERFLIPWAITVSYNC); #4932's limit is WaitForFrameLimit's and left the flip without it, which
@@ -321,6 +337,13 @@ static RwUInt32 PlayFlipFlags()
         flags = 0;
     else if (chosen == 2 && (limit <= 0 || limit > refresh))
         flags |= PORT_RASTERFLIPMAILBOX;
+#ifdef CARLNX_FEATURE_COMMON
+    // VSYNC off, in play only: the menus and movies have no frame limiter, and would draw hundreds of frames a second
+    // for nothing but heat. The system shows whole frames either way, so nothing tears
+    if (chosen != 1 && gGameState == GS_PLAYING_GAME && !FrontEndMenuManager.m_field5c && !CTimer::m_UserPause &&
+        !GetVSyncSetting())
+        flags = 0;
+#endif
     if (flags != traced && getenv("GTASA_PORT_TRACE")) {
         const char *what = flags == 0 ? "no vsync ($GTASA_PORT_VSYNC=0)" : "vsync";
         if (flags & PORT_RASTERFLIPMAILBOX)
@@ -1412,6 +1435,52 @@ extern "C" int CarlNXGyroAimTurn(float fov, float *outBeta, float *outAlpha)
 }
 #endif
 
+// ---- the Controller Setup screen (v0.9.0; settings.ini's ControllerType, CameraSensitivity,
+// AimSensitivity and VibrationStrength) ----
+#ifdef CARLNX_PLATFORM_SWITCH
+static int s_switchControllerType = 0;  // 0 AUTO, 1 JOY-CON, 2 PRO CONTROLLER: what the menus show, not what's read
+#endif
+static int s_switchCameraSensitivityPct = 100;
+static int s_switchAimSensitivityPct = 100;
+#ifdef CARLNX_PLATFORM_SWITCH
+static int s_switchVibrationStrengthPct = 75;
+#endif
+
+static int ClampSwitchSensitivity(int pct)
+{
+    return pct < 50 ? 50 : pct > 200 ? 200 : pct;
+}
+
+#ifdef CARLNX_PLATFORM_SWITCH
+extern "C" int CarlNXGetSwitchControllerType(void) { return s_switchControllerType; }
+extern "C" void CarlNXSetSwitchControllerType(int type) { s_switchControllerType = type >= 0 && type <= 2 ? type : 0; }
+
+// the controller the menus show: with AUTO, the one in use now
+extern "C" int CarlNXSwitchShowsProController(void)
+{
+    if (s_switchControllerType == 0)
+        return PortSwitchIsProController();
+    return s_switchControllerType == 2 ? 1 : 0;
+}
+#endif
+
+// The right stick's turn of the camera on foot and in vehicles, and of the aiming and scope cameras (Camera.cpp). At
+// 100% they are the game's own
+extern "C" int CarlNXGetSwitchCameraSensitivityPercent(void) { return s_switchCameraSensitivityPct; }
+extern "C" void CarlNXSetSwitchCameraSensitivityPercent(int pct) { s_switchCameraSensitivityPct = ClampSwitchSensitivity(pct); }
+extern "C" int CarlNXGetSwitchAimSensitivityPercent(void) { return s_switchAimSensitivityPct; }
+extern "C" void CarlNXSetSwitchAimSensitivityPercent(int pct) { s_switchAimSensitivityPct = ClampSwitchSensitivity(pct); }
+
+#ifdef CARLNX_PLATFORM_SWITCH
+// 50, 75 or 100: LOW, NORMAL, STRONG
+extern "C" int CarlNXGetSwitchVibrationStrengthPercent(void) { return s_switchVibrationStrengthPct; }
+extern "C" void CarlNXSetSwitchVibrationStrengthPercent(int pct)
+{
+    s_switchVibrationStrengthPct = pct < 63 ? 50 : pct < 88 ? 75 : 100;
+    PortSwitchRumbleSetStrength(s_switchVibrationStrengthPct);
+}
+#endif
+
 static void RescaleSwitchStickRadial2D(float rawX, float rawY, float dzInner, float dzOuter,
                                        float curveWeight, float *outX, float *outY)
 {
@@ -2164,6 +2233,15 @@ unsigned long long portRqTextureBytes;  // rq/es2/RQES2Texture.cpp's
 // backend's own symbols are renamed (tools/prefix-backend.py)
 unsigned portRqTexturesReused, portRqTexturesNew;
 
+// rwmbr_gl.cpp's: the GPU's time for whole frames, and how many of them, while portGpuTimerWanted is on. Here for the
+// same reason
+unsigned long long portGpuNs;
+unsigned portGpuFrames;
+bool portGpuTimerWanted;
+
+// CarlNX v0.9.1: the finished frames' time on this thread since the start, for the benchmark
+static unsigned long long switchLimitNs, switchGameNs, switchDrawNs;
+
 extern "C" void PortSwitchTextureRecyclerStats(unsigned *hits, unsigned *misses)
 {
     *hits = __atomic_load_n(&portRqTexturesReused, __ATOMIC_RELAXED);
@@ -2213,6 +2291,126 @@ extern "C" void PortSwitchNotePread(unsigned long long ns)
         __atomic_store_n(&switchPreadMaxNs, ns, __ATOMIC_RELAXED);
 }
 
+void CarlNXGetFrameTotals(CarlNXFrameTotals *out)
+{
+    unsigned long long ns[SWITCH_RQ_KINDS];
+    for (int i = 0; i < SWITCH_RQ_KINDS; i++)
+        ns[i] = __atomic_load_n(&portRqTimedNs[i], __ATOMIC_RELAXED);
+    out->limitNs = switchLimitNs;
+    out->gameNs = switchGameNs;
+    out->drawNs = switchDrawNs;
+    out->queueWaitNs = portRateQueueWait;
+    out->cdWaitNs = portRateCdWait;
+    out->shaderNs = ns[0];
+    out->textureNs = ns[1] + ns[5];
+    out->swapNs = ns[3];
+    out->idleNs = ns[4];
+    out->bufferNs = ns[6];
+    out->textureBytes = __atomic_load_n(&portRqTextureBytes, __ATOMIC_RELAXED);
+    out->shaders = __atomic_load_n(&portRqTimedCount[0], __ATOMIC_RELAXED);
+    out->textures = __atomic_load_n(&portRqTimedCount[1], __ATOMIC_RELAXED);
+    out->cdReads = portRateCdReads;
+    out->texturesNew = __atomic_load_n(&portRqTexturesNew, __ATOMIC_RELAXED);
+    out->gpuNs = __atomic_load_n(&portGpuNs, __ATOMIC_RELAXED);
+    out->gpuFrames = __atomic_load_n(&portGpuFrames, __ATOMIC_RELAXED);
+}
+
+// ---- CarlNX v0.9.1: the shaders made behind the loading screen ----
+// The driver takes 20 to 90 ms to make a shader, and the game made each at its first draw: several in one frame was the
+// most common long frame in the logs. The ones built in below and those earlier sessions needed (settings.cpp's list)
+// are made here instead, once a session. Any other is still made at its first draw, and is on the list for the next start
+
+#define SWITCH_MAX_SHADERS 1200  // ImplShaderCache.cpp's
+// both lists begin with what a start needs first; what this leaves out is made in play, as before
+#define SWITCH_PREWARM_NS 10000000000ull
+
+// renderer/RWMBR/SDK/gl2toes2/ImplShader.cpp's and ImplShaderCache.cpp's
+bool emu_ShaderPrewarm(unsigned int flags);
+void InternalRegisterShader(unsigned int flags);
+unsigned int *GetRegisteredShaders();
+int GetRegisteredShaderCount();
+
+// the shaders every start makes, for one with no list yet: what a new game's first minutes and the benchmark's five
+// passes needed on a Switch V2, in that order. Flags of rq/RQShader.h
+static const unsigned kBuiltInShaders[] = {
+    0x00000031, 0x00000010, 0x00000011, 0x00000030, 0x0000042a, 0x00208432, 0x0020c432, 0x0020a432,
+    0x8000042b, 0x0020a412, 0x0020a433, 0x00206432, 0x0020c412, 0x0020c433, 0x0000042b, 0x0020c532,
+    0x0020c4b2, 0x0020c4b3, 0x00206433, 0x00204432, 0x00000430, 0x00000431, 0x00208433, 0x0000202b,
+    0x8000202b, 0x0020a532, 0x0020a4b2, 0x0020a4b3, 0x00208532, 0x002084b2, 0x002084b3, 0x00206532,
+    0x002064b2, 0x002064b3, 0x00204532, 0x002044b2, 0x002044b3, 0x40000431, 0x00202532, 0x002024b2,
+    0x002024b3, 0x00202432, 0x8000040b, 0x20202432, 0x00202433, 0x28202432, 0x8000242b, 0x00000411,
+    0x8000040a, 0x0000040a, 0x00202412, 0x00202413, 0x8000042a, 0x28202433, 0x30202432, 0x08202432,
+    0x30202433, 0x00202533, 0x30204432, 0x00204412, 0x20204432, 0x00204433, 0x30204433, 0x28204432,
+    0x30206432, 0x00206412, 0x20206432, 0x30206433, 0x28206432, 0x00204413, 0x10202432, 0x8800042b,
+    0x0800042a, 0x10204432, 0x00204533, 0x28204433, 0x08204432, 0x00206413, 0x30208432, 0x20208432,
+    0x30208433, 0x20204433, 0x20202433, 0x08206432, 0x10202433,
+};
+
+extern "C" int PortSwitchBuiltInShaderCount(void)
+{
+    return (int)(sizeof(kBuiltInShaders) / sizeof(kBuiltInShaders[0]));
+}
+
+// the boot check's (switch_pcb.c), long before the Debug Menu reads the setting
+extern "C" const char *PortUpscalerName(int mode);  // renderer/glue/rwmbr_os.cpp
+extern "C" const char *PortUpscalerSavedName(void)
+{
+    char saved[16];
+    return PortUpscalerName(
+        PortSettingsGetString(SETTINGS_SECTION, "DbgUpscaler", saved, sizeof(saved)) ? atoi(saved) : 0);
+}
+
+static bool switchShadersRead;  // the list was looked for: before that, writing one would lose it
+static int switchShadersSaved;   // how many the file has
+
+static void SwitchPrewarmShaders()
+{
+    static unsigned list[SWITCH_MAX_SHADERS];
+    if (switchShadersRead)
+        return;
+    switchShadersRead = true;
+    const int listed = switchShadersSaved = PortSwitchReadShaderList(list, SWITCH_MAX_SHADERS);
+    const int builtIn = PortSwitchBuiltInShaderCount();
+    CTimer::Suspend();
+    const unsigned long long start = PortNanoseconds();
+    unsigned long long longest = 0;
+    int made = 0, left = 0;
+    // most of the list is built in too, and made by then
+    for (int i = 0; i < builtIn + listed; i++) {
+        const unsigned flags = i < builtIn ? kBuiltInShaders[i] : list[i - builtIn];
+        const unsigned long long before = PortNanoseconds();
+        if (before - start >= SWITCH_PREWARM_NS) {
+            InternalRegisterShader(flags);  // it stays on the list
+            left++;
+            continue;
+        }
+        if (!emu_ShaderPrewarm(flags))
+            continue;
+        const unsigned long long took = PortNanoseconds() - before;
+        if (took > longest)
+            longest = took;
+        made++;
+        PortHangBeat();
+    }
+    CTimer::Resume();
+    PortSwitchLogInfo("[Shaders] made %d in %llu ms (longest %llu ms), of %d built in and %d on the list of earlier "
+                      "sessions; %d looked at too late",
+                      made, (PortNanoseconds() - start) / 1000000ull, longest / 1000000ull, builtIn, listed, left);
+}
+
+// writes the list if it has grown. Only where a short write to the SD card isn't seen: a menu, the benchmark's results,
+// the game's end
+extern "C" void PortSwitchKeepShaderList()
+{
+    const int count = GetRegisteredShaderCount();
+    if (!switchShadersRead || count <= switchShadersSaved)
+        return;
+    const int added = count - switchShadersSaved;
+    switchShadersSaved = count;  // also if it can't be written: once is enough to say so
+    if (PortSwitchWriteShaderList(GetRegisteredShaders(), count))
+        PortSwitchLogInfo("[Shaders] list saved: %d, %d of them new", count, added);
+}
+
 static void SwitchTraceFrame(unsigned long long loopStart, unsigned long long limitStart,
                              unsigned long long idleStart)
 {
@@ -2230,6 +2428,11 @@ static void SwitchTraceFrame(unsigned long long loopStart, unsigned long long li
         rqDone[i] = count - rqCount[i];
         rqNs[i] = ns;
         rqCount[i] = count;
+    }
+    if (switchIdleMarks[0] >= idleStart && switchIdleMarks[1] >= switchIdleMarks[0]) {
+        switchLimitNs += idleStart - limitStart;
+        switchGameNs += switchIdleMarks[1] - idleStart;
+        switchDrawNs += now - switchIdleMarks[1];
     }
     bool telemetry = CarlNXTelemetryEnabled() != 0;
     bool skip = switchSkipNextFrame || !lastEnd || FrontEndMenuManager.m_field5c || CTimer::m_UserPause;
@@ -2323,8 +2526,10 @@ static void SwitchTraceFrame(unsigned long long loopStart, unsigned long long li
     switchAlMaxWhat = NULL;
     __atomic_store_n(&switchPreadMaxNs, 0ull, __ATOMIC_RELAXED);
     // the render queue's and the CD stream's wait timing (RenderQueue.cpp, cdstream_linux.cpp) runs only while the
-    // tracer can write: with ShowFPS and the Debug Menu off, play does no extra timing
-    portRateTrace = switchEnvRateTrace || telemetry;
+    // tracer can write or the benchmark measures: with ShowFPS and the Debug Menu off, play does no extra timing
+    const bool benchmark = CarlNXBenchmarkIsActive();
+    portRateTrace = switchEnvRateTrace || telemetry || benchmark;
+    __atomic_store_n(&portGpuTimerWanted, benchmark, __ATOMIC_RELAXED);
 }
 #endif
 
@@ -2421,10 +2626,10 @@ static void QuitToHome()
     PortRendererClose();  // the render queue's thread ends, and this one has the GL context
     PortSwitchSaltyNXStop();
     const unsigned long long renderDone = PortNanoseconds();
+    PortSwitchUploadPoolLogSummary();  // before the screen, which has the log on the card
     PortSwitchShutdownSplashGL(PSGLOBAL(m_field0));
     const unsigned long long screenDone = PortNanoseconds();
 
-    PortSwitchUploadPoolLogSummary();
     PortSwitchLogInfo("[Lifecycle] Quit to HOME: %llu ms (audio=%llu cd_stream=%llu render=%llu screen=%llu)",
                       (screenDone - start) / 1000000ull, (audioDone - start) / 1000000ull,
                       (streamDone - audioDone) / 1000000ull, (renderDone - streamDone) / 1000000ull,
@@ -2601,7 +2806,7 @@ int main(int argc, char **argv)
         const std::string missing = PortSwitchMissingFiles();
         PortSwitchLogFatal("[Boot] no game data folder, missing or empty: %s (argv[0]=%s cwd=%s): see the lines above",
                            missing.empty() ? "the folder itself" : missing.c_str(), switchProgram, switchStartFolder);
-        PortSwitchShowMissingFiles(missing.c_str());
+        PortSwitchShowBootError(missing.empty());
         PortSwitchLogShutdown();
 #endif
         return 1;
@@ -2627,7 +2832,7 @@ int main(int argc, char **argv)
         if (!missing.empty()) {
             PortSwitchLogFatal("[Boot] Incomplete install, missing or empty: %s. Copy the anim, audio, data, models and "
                                "text folders of the PC v1.0 game again", missing.c_str());
-            PortSwitchShowMissingFiles(missing.c_str());
+            PortSwitchShowBootError(0);
             PortSwitchLogShutdown();
             return 1;
         }
@@ -2713,6 +2918,20 @@ int main(int argc, char **argv)
         int savedDeadzone = 14;
         if (PortSettingsGetInt(SETTINGS_SECTION, "StickDeadzone", &savedDeadzone))
             CarlNXSetSwitchStickDeadzonePercent(savedDeadzone);
+        int savedValue = 0;
+#ifdef CARLNX_PLATFORM_SWITCH
+        if (PortSettingsGetInt(SETTINGS_SECTION, "ControllerType", &savedValue))
+            CarlNXSetSwitchControllerType(savedValue);
+#endif
+        if (PortSettingsGetInt(SETTINGS_SECTION, "CameraSensitivity", &savedValue))
+            CarlNXSetSwitchCameraSensitivityPercent(savedValue);
+        if (PortSettingsGetInt(SETTINGS_SECTION, "AimSensitivity", &savedValue))
+            CarlNXSetSwitchAimSensitivityPercent(savedValue);
+#ifdef CARLNX_PLATFORM_SWITCH
+        if (!PortSettingsGetInt(SETTINGS_SECTION, "VibrationStrength", &savedValue))
+            savedValue = CarlNXGetSwitchVibrationStrengthPercent();
+        CarlNXSetSwitchVibrationStrengthPercent(savedValue);
+#endif
 
         static const char *const mapNames[2][2] = {{"ButtonMapModernFoot", "ButtonMapModernCar"},
                                                    {"ButtonMapPS2Foot", "ButtonMapPS2Car"}};
@@ -3111,6 +3330,9 @@ int main(int argc, char **argv)
             case GS_INIT_PLAYING_GAME:
                 AudioEngine.StartLoadingTune();
                 InitialiseGame();
+#ifdef __SWITCH__
+                SwitchPrewarmShaders();  // while the loading screen is still up
+#endif
                 gGameState = GS_PLAYING_GAME;
                 FrontEndMenuManager.m_MainMenu = false;
                 AudioEngine.InitialisePostLoading();
@@ -3131,6 +3353,8 @@ int main(int argc, char **argv)
                     RsEventHandler(rsIDLE, (void *)TRUE);
 #ifdef __SWITCH__
                     SwitchTraceFrame(switchLoopStart, switchLimitStart, switchIdleStart);
+                    if (FrontEndMenuManager.m_field5c)
+                        PortSwitchKeepShaderList();
 #endif
                 }
                 if (rateTrace)
@@ -3176,6 +3400,9 @@ int main(int argc, char **argv)
     }
 
 #ifdef __SWITCH__
+    PortSwitchRumbleStop();  // before anything that takes a while: a motor goes on until it's told to stop
+    PortSwitchGyroStop();
+    PortSwitchKeepShaderList();
     if (PortSwitchQuitsToHome())
         QuitToHome();
     const unsigned long long quitStart = PortNanoseconds();
@@ -3183,8 +3410,6 @@ int main(int argc, char **argv)
     if (gGameState == GS_PLAYING_GAME)
         CGame::Shutdown();
 #ifdef __SWITCH__
-    PortSwitchRumbleStop();
-    PortSwitchGyroStop();
     StopVideoPlayer();  // closed from the HOME menu during a movie: its sound device and raster, before the renderer's
 #endif
     // osw.cpp shuts the audio engine down whatever the state, but it is only initialised in GS_INIT_ONCE
@@ -3195,6 +3420,9 @@ int main(int argc, char **argv)
         AudioEngine.Shutdown();
     FreeVideoModeList();
     RsEventHandler(rsRWTERMINATE, NULL);
+#ifdef __SWITCH__
+    CdStreamShutdown();  // rsTERMINATE's, before the screen that says the archives are closed. Then it has nothing to do
+#endif
     PortWindowDestroy();
     RsEventHandler(rsTERMINATE, NULL);
     PortWindowShutdown();

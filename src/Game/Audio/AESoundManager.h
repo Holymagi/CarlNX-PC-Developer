@@ -208,6 +208,9 @@ public:
     void CancelSoundsInBankSlot(Int16 BankSlotID, Bool8 Forget);
     void CancelSoundsOwnedByAudioEntity(CAEAudioEntity *pAudioEntity, Bool8 Forget);
     tSoundReference GetVirtualChannelForPhysicalChannel(tSoundReference PhysicalChannel);
+#ifdef CARLNX_FEATURE_COMMON
+    Int16 CountSoundsOfThisEvent(tAudioEvent AudioEvent);  // whichever entity's
+#endif
 };
 
 extern CAESoundManager AESoundManager;

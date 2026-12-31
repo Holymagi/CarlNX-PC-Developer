@@ -1,0 +1,8 @@
+// a program with one version only, as carlnx_dev.exe's was up to v0.8.1, for core_test.cpp: it's core_test.cpp's own
+1 VERSIONINFO
+FILEVERSION 0,8,1,0
+PRODUCTVERSION 0,8,1,0
+FILEOS 0x40004
+FILETYPE 0x1
+BEGIN
+END

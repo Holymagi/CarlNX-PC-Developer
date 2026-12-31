@@ -1,5 +1,5 @@
-// CarlNX PC Developer: carlnx_dev.exe's version (GTASA_NRO_VERSION), which CarlNXDevStudio.exe and Windows' Properties
-// show without starting it
+// CarlNX PC Developer: carlnx_dev.exe's versions, which CarlNXDevStudio.exe and Windows' Properties show without starting it.
+// FileVersion and ProductVersion are PC Developer's; EngineVersion is CarlNX's, the one a gta_sa.nro is compared with
 1 VERSIONINFO
 FILEVERSION @PC_VERSION_NUMBERS@
 PRODUCTVERSION @PC_VERSION_NUMBERS@
@@ -11,9 +11,10 @@ BEGIN
     BLOCK "040904B0"
     BEGIN
       VALUE "FileDescription", "CarlNX PC Developer: the game"
-      VALUE "FileVersion", "@GTASA_NRO_VERSION@"
+      VALUE "FileVersion", "@CARLNX_PC_VERSION@"
       VALUE "ProductName", "CarlNX PC Developer"
-      VALUE "ProductVersion", "@GTASA_NRO_VERSION@"
+      VALUE "ProductVersion", "@CARLNX_PC_VERSION@"
+      VALUE "EngineVersion", "@GTASA_NRO_VERSION@"
       VALUE "LegalCopyright", "GPL-3.0-or-later"
     END
   END

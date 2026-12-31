@@ -6,7 +6,7 @@
 // FAKEMATCH (#4405): AnimBlendAssociation.h is read here only for its symbols. Ped.h stopped including it, as Android's and
 // libGTASA's DWARF Ped.h don't, which took 299 symbols from ahead of GetControllerSettingTextKeyBoard's (52fe10) keys;
 // read first, its symbols come where the precompiled header's end would put them
-#include "../FrontEnd/MenuSystem.h"
+#include "../FrontEnd/menusystem.h"
 #include "../Animation/AnimBlendAssociation.h"
 #include "controllerconfig.h"
 #include "Pad.h"
@@ -121,6 +121,20 @@ extern "C" void CarlNXButtonMapReset(int layout, int context)
     if (layout < 0 || layout >= CARLNX_NUM_LAYOUTS || context < 0 || context >= CARLNX_NUM_CONTEXTS)
         return;
     memset(s_switchButtonMap[layout][context], 0, sizeof(s_switchButtonMap[layout][context]));
+}
+
+// whether the player has remapped any of a preset's buttons, on foot or in a vehicle
+extern "C" int CarlNXButtonMapIsCustom(int layout)
+{
+    for (int context = 0; context < CARLNX_NUM_CONTEXTS; context++)
+    {
+        for (int b = JOYBUTTON_ONE; b <= JOYBUTTON_SIXTEEN; b++)
+        {
+            if (SwitchMapButton(layout, context, b) != b)
+                return 1;
+        }
+    }
+    return 0;
 }
 
 // settings.ini's text for a map: "default", or the preset's button for each of the 16 buttons in order
@@ -1354,6 +1368,10 @@ void CControllerConfigManager::UpdateJoyInConfigMenus_ButtonDown(RwInt32 ButtonP
     }
 }
 
+#ifdef CARLNX_FEATURE_COMMON
+bool CarlNXFreecamOwnsJoyButton(int button);  // CarlNXDebugMenu.cpp
+#endif
+
 void CControllerConfigManager::AffectControllerStateOn_ButtonDown(RwInt32 ButtonPress, eControllerType ControllerType)
 {
     bool CanUpdate = true;
@@ -1367,6 +1385,10 @@ void CControllerConfigManager::AffectControllerStateOn_ButtonDown(RwInt32 Button
     {
         if (ButtonPress == NO_JOYBUTTONS)
             CanUpdate = false;
+#ifdef CARLNX_FEATURE_COMMON
+        if (CarlNXFreecamOwnsJoyButton(ButtonPress))
+            CanUpdate = false;  // whatever the player has on it
+#endif
     }
     if (ControllerType == MOUSE)
     {
